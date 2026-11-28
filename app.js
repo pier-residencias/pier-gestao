@@ -78,7 +78,7 @@ const modo = () => S.gua ? "Guaritas" : S.adm ? "Administração" : S.setor;
 // Ronda: só no setor Administração (pedido de 24/10/2026)
 // Unidades e moradores: só no setor Administração (pedido de 24/10/2026; dados pessoais)
 // Central de medições (água, energia e gás): só no setor Administração (pedido de 24/10/2026)
-const SO_ADM = ["correspondencias","inicio","aprovacoes","pdpainel","pendencias","cotacoes","gourmet","compras","rondas","unidades","uncadastro","unconfig","medlanc","medidores","medrel","medind","esreservas","esvistorias","esespacos","fornecedores"], FORA_LIMPEZA = ["demandas","emprestimos","minhaequipe"], SO_MANUT = ["prestadores","contagem"];
+const SO_ADM = ["correspondencias","inicio","aprovacoes","pdpainel","pendencias","cotacoes","gourmet","compras","rondas","unidades","uncadastro","unconfig","medlanc","medidores","medrel","medind","esreservas","esvistorias","esespacos","fornecedores"], FORA_LIMPEZA = ["demandas","emprestimos","minhaequipe"], SO_MANUT = ["prestadores"];
 const naManut = () => !S.adm && S.setor !== "Limpeza";
 const abaNoModo = t => ABAS_GUA.includes(t) ? !!S.gua : S.gua ? false : t === "painel" ? !S.adm : SO_ADM.includes(t) ? S.adm : SO_MANUT.includes(t) ? naManut() : !(!S.adm && S.setor === "Limpeza" && FORA_LIMPEZA.includes(t));
 const ehSindico = () => norm(S.perfil).includes("sindico");
@@ -10037,7 +10037,7 @@ function invCtBadges(){
 
 function renderContagem(){
   if (!$("#t-contagem")) return;
-  const todos = itensArr().filter(i => i.setor !== "Limpeza").slice().sort((a,b) => String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+  const todos = itensArr().slice().sort((a,b) => String(a.nome).localeCompare(String(b.nome),"pt-BR"));
   const pend = new Map((S.contagens||[]).filter(c => c.status === "Pendente").map(c => [c.itemId, c]));
   const ajPend = S.ajPend || new Set();
   // filtros
