@@ -9502,7 +9502,7 @@ if ($("#t-compras")) {
 // ---------- Reserva do Espaço Gourmet ----------
 // Lista com resumo e filtros; "+ Nova reserva" abre o formulário com calendário (vagas por dia, prazo de antecedência)
 // e, ao guardar, o servidor envia o e-mail de confirmação ao solicitante.
-const GR = { d:null, carregando:false, erro:"", q:"", esp:"", estado:"aberto", origem:"", de:"", ate:"" };
+const GR = { d:null, carregando:false, erro:"", q:"", esp:"", estado:"aberto", origem:"", de:"", ate:"", vista:"lista", mes:"", dia:"" };
 const GR_ABERTAS = ["Solicitada", "Aguardando assinatura", "Termo assinado", "Pré-reserva", "Confirmada"];
 const GR_DA_ADM = x => ["e-mail", "PDF", "colado"].includes(x.origem);
 // WhatsApp: abre a conversa com o morador já com o lembrete escrito (sai do número de quem clicar)
@@ -9629,6 +9629,9 @@ function renderGourmet(){
     <div><b>${assin}</b><span>Termo assinado</span></div><div class="${falta ? "gr-alerta" : ""}"><b>${falta}</b><span>Falta assinar ou iniciada</span>${falta && S.perfil === "Administração" ? `<button class="btn gr-avisar" type="button" id="gr-avisar">Avisar por e-mail para assinar</button>` : ""}</div>`;
   if ($("#gr-avisar")) $("#gr-avisar").onclick = () => grAvisarTela(ativas.filter(x => !x.termoAssinadoEm && (x.status === "Aguardando assinatura" || x.status === "Solicitada" || x.status === "Pré-reserva")));
   const un = x => x.unidade ? grRotUn(x.bloco, "", x.unidade) : "Externo";
+  $$("#t-gourmet [data-gr-vista]").forEach(b => b.setAttribute("aria-pressed", b.dataset.grVista === GR.vista));
+  box.hidden = GR.vista === "cal"; $("#gr-calv").hidden = GR.vista !== "cal";
+  if (GR.vista === "cal") { grCalendario(); return; }
   box.innerHTML = l.length ? l.map(x => `<article class="gr-card">
       <div class="gr-info"><h3>${esc(x.espaco)}</h3>
         <p><b>Data:</b> ${fData(x.data)} · <b>Horário:</b> ${esc(x.horario || "—")}</p>
@@ -9638,6 +9641,39 @@ function renderGourmet(){
         <div class="gr-tags"><span class="cc-st ${grStatusCls(x.status)}">${esc(grStatusRot(x.status))}</span>${x.unidade && (grUnDe(x) || {}).alugado ? `<span class="gr-tag gr-alug">Unidade alugada · inquilino</span>` : ""}${GR_DA_ADM(x) ? `<span class="gr-tag">Sistema da administradora${x.solicitacao ? " · nº " + esc(x.solicitacao) : ""}</span>` : ""}${x.termoAssinadoEm ? `<span class="gr-tag">✍ termo assinado${/^Papel/.test(x.termoVia || "") ? " (papel)" : ""}</span>` : x.status === "Aguardando assinatura" ? `<span class="gr-tag">${x.termoLinkEm ? "✉ link do termo enviado" : "termo não assinado"}</span>${x.termoPrazo ? (x.termoVencidoEm ? `<span class="cc-al crit">Prazo vencido em ${esc(fDataHora(x.termoPrazo))}</span>` : `<span class="gr-tag gr-prazo">Assinar até ${esc(fDataHora(x.termoPrazo))}</span>`) : ""}` : ""}${x.termoObs ? `<span class="cc-al warn">${esc(x.termoObs)}</span>` : ""}${x.avisoEm ? `<span class="gr-tag">✉ confirmação enviada</span>` : ""}${x.origem && x.origem !== "Pier Gestão" ? `<span class="gr-tag">${esc(x.origem)}</span>` : ""}</div></div>
       <div class="gr-acoes"><button type="button" class="btn" data-gr-det="${esc(x.id)}">Detalhe</button><button type="button" class="btn gr-pdf" data-gr-pdf="${esc(x.id)}">PDF</button>${grPodeBaixa(x) ? `<button type="button" class="btn primary gr-baixa" data-gr-baixa="${esc(x.id)}">Dar baixa no termo</button>` : ""}${grPodeWpp(x) ? (grWppLink(x) ? `<a class="btn gr-wpp" href="${esc(grWppLink(x))}" target="_blank" rel="noopener">Lembrar no WhatsApp</a>` : `<span class="hint gr-semwpp">Sem celular no cadastro</span>`) : ""}</div></article>`).join("")
     : `<div class="empty">Nenhuma reserva com esses filtros. Use <b>+ Nova reserva</b>.</div>`;
+}
+// ---- calendário com todas as reservas (segue espaço, origem, estado e pesquisa; as datas vêm do mês) ----
+function grCalLista(){
+  const q = norm(GR.q).trim();
+  return (GR.d.reservas || []).filter(x => x.data && (!GR.esp || x.espaco === GR.esp)
+    && (GR.estado === "aberto" || GR.estado === "todas" ? x.status !== "Cancelada" && x.status !== "Recusada" : GR.estado === "aguardando" ? x.status === "Pré-reserva" || x.status === "Solicitada" : x.status === GR.estado)
+    && (!GR.origem || (x.tipoSol || (x.unidade ? "Unidade" : "Externo")) === GR.origem)
+    && (!q || norm([x.espaco, x.solicitante, x.email, x.cpf, x.bloco, x.unidade, x.solicitacao, x.obs].join(" ")).includes(q)));
+}
+function grCalendario(){
+  const box = $("#gr-calv"), h = hoje();
+  if (!GR.mes) GR.mes = h.slice(0, 7);
+  const [a, m] = GR.mes.split("-").map(Number), prim = new Date(a, m - 1, 1), dias = new Date(a, m, 0).getDate();
+  const porDia = {}; grCalLista().filter(x => String(x.data).slice(0, 7) === GR.mes).sort((x, y) => String(x.solicitante || "").localeCompare(String(y.solicitante || ""))).forEach(x => (porDia[x.data] = porDia[x.data] || []).push(x));
+  if (!GR.dia || GR.dia.slice(0, 7) !== GR.mes) GR.dia = h.slice(0, 7) === GR.mes ? h : (Object.keys(porDia).sort()[0] || "");
+  const rot = x => x.unidade ? grRotUn(x.bloco, "", x.unidade) : (x.solicitante || "Externo");
+  const varios = !GR.esp && new Set((GR.d.reservas || []).map(x => x.espaco)).size > 1;
+  let cel = ""; for (let i = (prim.getDay() + 6) % 7; i > 0; i--) cel += `<div class="grc-d vazio"></div>`;
+  for (let d = 1; d <= dias; d++) {
+    const ds = `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`, l = porDia[ds] || [];
+    cel += `<button type="button" class="grc-d${ds === h ? " hoje" : ""}${ds < h ? " passado" : ""}${ds === GR.dia ? " sel" : ""}${l.length ? " tem" : ""}" data-grc-dia="${ds}" aria-label="${d}: ${l.length ? l.length + " reserva" + (l.length === 1 ? "" : "s") : "sem reserva"}">
+      <b>${d}</b>${l.slice(0, 3).map(x => `<span class="grc-r ${grStatusCls(x.status)}" title="${esc(rot(x) + " · " + (x.solicitante || "") + " · " + grStatusRot(x.status) + (varios ? " · " + x.espaco : ""))}">${esc(rot(x))}</span>`).join("")}${l.length > 3 ? `<span class="grc-mais">+${l.length - 3}</span>` : ""}${l.length ? `<i class="grc-n">${l.length}</i>` : ""}</button>`;
+  }
+  const todas = Object.values(porDia).flat(), c = s => todas.filter(x => grStatusCls(x.status) === s).length;
+  const rotMes = prim.toLocaleDateString("pt-BR", {month:"long", year:"numeric"}), sel = porDia[GR.dia] || [];
+  box.innerHTML = `<div class="grc">
+    <div class="grc-h"><div><b>${esc(rotMes.charAt(0).toUpperCase() + rotMes.slice(1))}</b><span class="muted">${todas.length} reserva${todas.length === 1 ? "" : "s"} no mês · ${c("ok")} confirmada${c("ok") === 1 ? "" : "s"} · ${c("ag")} aguardando</span></div>
+      <span class="grc-nav"><button type="button" class="btn small" data-grc-mes="-1" aria-label="Mês anterior">‹</button><button type="button" class="btn small" data-grc-mes="0">Hoje</button><button type="button" class="btn small" data-grc-mes="1" aria-label="Próximo mês">›</button></span></div>
+    <div class="grc-sem">${["SEG","TER","QUA","QUI","SEX","SÁB","DOM"].map(x => `<span>${x}</span>`).join("")}</div>
+    <div class="grc-grade">${cel}</div>
+    <div class="grc-leg"><span class="ok">Confirmada / finalizada</span><span class="ag">Aguardando (termo ou pagamento)</span><span class="dev">Cancelada / outra</span><span class="hint">Mostra o espaço, a origem, o estado e a pesquisa escolhidos acima; as datas seguem o mês.</span></div>
+  </div>
+  <div class="grc-diabox">${GR.dia ? `<h3 class="gr-dia">${esc(grDataLonga(GR.dia))}</h3>` + (sel.length ? sel.map(x => `<div class="grc-item"><span class="cc-st ${grStatusCls(x.status)}">${esc(grStatusRot(x.status))}</span><div><b>${esc(x.unidade ? rot(x) : "Externo")}</b> · ${esc(x.solicitante || "—")}<small class="muted">${esc(x.espaco)} · ${esc(x.horario || x.periodo || "Dia inteiro")}${x.valor === "" ? "" : " · " + grBRL(x.valor)}${x.termoAssinadoEm ? " · ✍ termo assinado" : ""}</small></div><button type="button" class="btn small" data-gr-det="${esc(x.id)}">Detalhe</button></div>`).join("") : `<p class="muted">Nenhuma reserva neste dia.</p>`) : `<p class="muted">Nenhuma reserva neste mês.</p>`}</div>`;
 }
 // ---- nova reserva: unidade ou externo, espaço, calendário e período ----
 function grNova(pre){
@@ -9893,6 +9929,14 @@ if ($("#t-gourmet")) {
   $("#gr-de").addEventListener("change", ev => { GR.de = ev.target.value; renderGourmet(); });
   $("#gr-ate").addEventListener("change", ev => { GR.ate = ev.target.value; renderGourmet(); });
   $("#gr-hoje").addEventListener("click", () => { GR.de = hoje(); GR.ate = hoje(); GR.estado = "todas"; renderGourmet(); });
+  $$("#t-gourmet [data-gr-vista]").forEach(b => b.addEventListener("click", () => { GR.vista = b.dataset.grVista; renderGourmet(); }));
+  $("#gr-calv").addEventListener("click", ev => {
+    const det = ev.target.closest("[data-gr-det]"); if (det) { grDetalhe(det.dataset.grDet); return; }
+    const d = ev.target.closest("[data-grc-dia]"); if (d) { GR.dia = d.dataset.grcDia; grCalendario(); const b = $("#gr-calv .grc-diabox"); if (b && innerWidth < 900) b.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
+    const mb = ev.target.closest("[data-grc-mes]"); if (!mb) return;
+    const k = +mb.dataset.grcMes; if (!k) { GR.mes = hoje().slice(0, 7); GR.dia = hoje(); } else { const [a, m] = GR.mes.split("-").map(Number), x = new Date(a, m - 1 + k, 1); GR.mes = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; GR.dia = ""; }
+    grCalendario();
+  });
   $("#gr-limpar").addEventListener("click", () => { Object.assign(GR, {q:"", esp:"", estado:"aberto", origem:"", de:hoje(), ate:""}); renderGourmet(); });
   $("#gr-lista").addEventListener("click", ev => { const d = ev.target.closest("[data-gr-det]"); if (d) { grDetalhe(d.dataset.grDet); return; } const bx = ev.target.closest("[data-gr-baixa]"); if (bx) { grDetalhe(bx.dataset.grBaixa); if ($("#gr-bx")) $("#gr-bx").click(); return; } const p = ev.target.closest("[data-gr-pdf]"); if (p) grPDF(p.dataset.grPdf); });
   document.addEventListener("click", ev => { const p = ev.target.closest("#modal-box [data-gr-pdf]"); if (p) grPDF(p.dataset.grPdf); });

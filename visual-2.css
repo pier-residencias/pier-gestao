@@ -363,3 +363,20 @@
 .pd-topo.preso{border-bottom-color:var(--line);box-shadow:0 8px 14px -12px rgba(0,0,0,.45)}
 .pd-topo .toolbar{margin-bottom:0}
 @media (max-width:899px){.pd-topo{position:static}}
+
+/* calendário de reservas do Espaço Gourmet */
+.gr-vista{display:inline-flex;gap:6px;margin-right:6px}
+.grc{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--surface)}
+.grc-h{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.grc-h b{display:block;font-size:20px;font-family:var(--f-display,inherit)}.grc-h .muted{font-size:13px}.grc-nav{display:flex;gap:6px}
+.grc-sem,.grc-grade{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.grc-sem span{text-align:center;font-size:11px;font-weight:700;color:var(--muted);padding:4px 0}
+.grc-d{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:3px;min-height:96px;padding:6px;border-radius:10px;border:1px solid var(--line);background:var(--bg,transparent);color:var(--fg);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+.grc-d:hover{border-color:var(--accent)}.grc-d.vazio{border:0;background:none;cursor:default}.grc-d>b{font-size:13px}.grc-d.passado>b{color:var(--muted)}
+.grc-d.hoje>b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff}
+.grc-d.sel{outline:3px solid var(--accent);outline-offset:1px}.grc-d.tem{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.grc-r{display:block;font-size:11px;line-height:1.25;padding:2px 6px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid currentColor}
+.grc-r.ok{color:#2e8b57;background:color-mix(in srgb,#2e8b57 14%,transparent)}.grc-r.ag{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}.grc-r.dev{color:var(--muted);background:color-mix(in srgb,var(--muted) 14%,transparent);text-decoration:line-through}
+.grc-mais{font-size:11px;font-weight:700;color:var(--accent-ink,var(--accent))}.grc-n{display:none}
+.grc-leg{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:12px;color:var(--muted)}.grc-leg>span:not(.hint)::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.grc-leg .ok::before{background:#2e8b57}.grc-leg .ag::before{background:var(--warn)}.grc-leg .dev::before{background:var(--muted)}
+.grc-diabox{margin-top:14px}.grc-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:var(--surface)}.grc-item>div{flex:1;min-width:0}.grc-item small{display:block;margin-top:2px}
+@media (max-width:640px){.grc{padding:10px}.grc-sem,.grc-grade{gap:3px}.grc-d{min-height:48px;padding:4px;align-items:center}.grc-r,.grc-mais{display:none}.grc-d.tem .grc-n{display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--accent);color:#fff;font-size:10.5px;font-style:normal;font-weight:700}.grc-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}.grc-item>.cc-st{grid-column:1/-1;justify-self:start}}
