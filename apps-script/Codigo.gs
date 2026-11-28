@@ -445,7 +445,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-11-25 Pier Gestão 2.0 — Gourmet: respostas dos moradores vão para auxiliar e supervisor';
+const VERSAO = '2026-11-28 Pier Gestão 2.0 — Limpeza: contagem de estoque';
 
 function doGet() {
   TABS = {};
@@ -6551,7 +6551,6 @@ function contagemEnviar(r, conta) {
     const it = itens.find(x => x.id === l.itemId);
     if (!it) { erros.push('Linha ' + (k + 1) + ': item não encontrado. Atualize a página.'); return; }
     exigirSetor(conta, setorDe(it));
-    if (setorDe(it) !== 'Manutenção') throw falha('O inventário está disponível somente para materiais da Manutenção.');
     if (vistos[it.id]) { erros.push(it.nome + ': aparece duas vezes na contagem.'); return; }
     if (bloq[it.id]) { erros.push(it.nome + ': item bloqueado para revisão da Administração (' + bloq[it.id].motivo + ')'); return; }
     vistos[it.id] = true;
