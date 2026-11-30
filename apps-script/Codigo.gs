@@ -147,7 +147,7 @@ const ABAS = {
     nome: 'Moradores',
     criar: true,
     cols: [['id', 'ID'], ['unidade', 'ID da unidade'], ['bloco', 'Bloco'], ['numero', 'Unidade'], ['nome', 'Nome'], ['parentesco', 'Parentesco / relação'],
-      ['morador', 'Morador?'], ['facial', 'Cadastro facial'], ['barco', 'Acesso barco?'], ['contatos', 'Contatos'], ['ordem', 'Ordem']],
+      ['morador', 'Morador?'], ['facial', 'Cadastro facial'], ['barco', 'Acesso barco?'], ['contatos', 'Contatos'], ['ordem', 'Ordem'], ['telefone', 'Telefone']],
     num: []
   },
   unpet: {
@@ -445,7 +445,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-11-28 Pier Gestão 2.0 — Limpeza: contagem de estoque';
+const VERSAO = '2026-11-30 Pier Gestão 2.0 — Unidades: telefone dos moradores';
 
 function doGet() {
   TABS = {};
@@ -2570,7 +2570,7 @@ function unPessoas(lista, u) {
     const nome = texto(x.nome, 120);
     if (!nome) throw falha('Informe o nome de cada pessoa da unidade ' + u.numero + ' (ou tire a linha vazia).');
     return { id: /^[A-Za-z0-9_-]{4,40}$/.test(String(x.id || '')) ? String(x.id) : novoId('MP'), unidade: u.id, bloco: u.bloco, numero: u.numero, nome,
-      parentesco: texto(x.parentesco, 60), morador: unSN(x.morador), facial: unSN(x.facial), barco: unSN(x.barco), contatos: texto(x.contatos, 300), ordem: i + 1 };
+      parentesco: texto(x.parentesco, 60), morador: unSN(x.morador), facial: unSN(x.facial), barco: unSN(x.barco), contatos: texto(x.contatos, 300), telefone: texto(x.telefone, 60), ordem: i + 1 };
   });
 }
 function unPets(lista, u) {
@@ -3265,7 +3265,7 @@ function grUnidades() {
     const pessoas = [];
     if (u.proprietario) pessoas.push({ nome: texto(u.proprietario, 80), rel: 'Proprietário', email: grEmailDe(u.contatos)[0] || '', telefone: grFoneDe(u.contatos), fonte: 'un', pid: u.id });
     pes.filter(p => p.unidade === u.id && p.nome).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0))
-      .forEach(p => { if (!pessoas.some(x => chaveNome(x.nome) === chaveNome(p.nome))) pessoas.push({ nome: texto(p.nome, 80), rel: texto(p.parentesco, 40), email: grEmailDe(p.contatos)[0] || '', telefone: grFoneDe(p.contatos), fonte: 'unp', pid: p.id, morador: p.morador === 'Sim', inq: /inquil|locat/i.test(String(p.parentesco || '')) }); });
+      .forEach(p => { if (!pessoas.some(x => chaveNome(x.nome) === chaveNome(p.nome))) pessoas.push({ nome: texto(p.nome, 80), rel: texto(p.parentesco, 40), email: grEmailDe(p.contatos)[0] || '', telefone: texto(p.telefone, 60) || grFoneDe(p.contatos), fonte: 'unp', pid: p.id, morador: p.morador === 'Sim', inq: /inquil|locat/i.test(String(p.parentesco || '')) }); });
     const alugado = u.situacao === 'Alugado';
     // alugada: quem reserva é o inquilino (ou quem mora); o proprietário vai para o fim da lista
     if (alugado) pessoas.sort((a, b) => grPesoAlug(a) - grPesoAlug(b));
@@ -3278,9 +3278,11 @@ function grSalvarContato(p, email, telefone, conta) {
   const t = tabela(p.fonte === 'un' ? 'un' : 'unp'), x = linhas(t).find(z => z.id === p.pid); if (!x) return false;
   let c = String(x.contatos || '').trim(); const antes = c;
   if (email && grEmailDe(c).indexOf(email) < 0) { const velho = grEmailDe(c)[0]; c = velho ? c.replace(new RegExp(velho.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), email) : (c ? c + ' · ' : '') + email; }
-  if (telefone && String(c).replace(/\D/g, '').indexOf(telefone.replace(/\D/g, '')) < 0) c = (c ? c + ' · ' : '') + telefone;
-  if (c === antes) return false;
-  const upd = { contatos: texto(c, 500) }; if (p.fonte === 'un') { upd.atualizadoEm = agora(); upd.atualizadoPor = conta.nome; }
+  const upd = {};
+  // morador: o telefone vai para a coluna Telefone (se estiver vazia); senão, junto dos contatos
+  if (telefone && String(c + ' ' + (x.telefone || '')).replace(/\D/g, '').indexOf(telefone.replace(/\D/g, '')) < 0) { if (p.fonte !== 'un' && !String(x.telefone || '').trim()) upd.telefone = texto(telefone, 60); else c = (c ? c + ' · ' : '') + telefone; }
+  if (c === antes && !upd.telefone) return false;
+  upd.contatos = texto(c, 500); if (p.fonte === 'un') { upd.atualizadoEm = agora(); upd.atualizadoPor = conta.nome; }
   gravar(t, upd, x._row); return true;
 }
 // ---------- Termo automático para as reservas feitas no sistema da administradora ----------
