@@ -7342,8 +7342,8 @@ function unFicha(id){
       <div><dt>Atualização cadastral</dt><dd>${u.cadastroEm ? `${fDataHora(u.cadastroEm)} · ${esc(u.cadastroPor || "")}` : "nunca registrada"}</dd></div></dl>
     ${u.obs ? `<p class="os-desc">${esc(u.obs)}</p>` : ""}
     <h4>Pessoas e autorizações de acesso (${u.pessoas.length})</h4>
-    <div class="tablebox flat"><table><thead><tr><th>Nome</th><th>Parentesco</th><th>Morador?</th><th class="hide-s">Facial</th><th class="hide-s">Barco</th><th class="hide-m">Contatos</th></tr></thead><tbody>
-      ${u.pessoas.length ? u.pessoas.map(p => `<tr><td>${esc(p.nome)}</td><td>${sn(p.parentesco)}</td><td>${sn(p.morador)}</td><td class="hide-s">${sn(p.facial)}</td><td class="hide-s">${sn(p.barco)}</td><td class="hide-m un-pre">${sn(p.contatos)}</td></tr>`).join("") : `<tr><td colspan="6"><div class="empty">Nenhuma pessoa cadastrada.</div></td></tr>`}</tbody></table></div>
+    <div class="tablebox flat"><table><thead><tr><th>Nome</th><th>Parentesco</th><th>Morador?</th><th class="hide-s">Facial</th><th class="hide-s">Barco</th><th>Telefone</th><th class="hide-m">Contatos</th></tr></thead><tbody>
+      ${u.pessoas.length ? u.pessoas.map(p => `<tr><td>${esc(p.nome)}</td><td>${sn(p.parentesco)}</td><td>${sn(p.morador)}</td><td class="hide-s">${sn(p.facial)}</td><td class="hide-s">${sn(p.barco)}</td><td class="md-nw">${sn(p.telefone)}</td><td class="hide-m un-pre">${sn(p.contatos)}</td></tr>`).join("") : `<tr><td colspan="7"><div class="empty">Nenhuma pessoa cadastrada.</div></td></tr>`}</tbody></table></div>
     <div class="os-grid"><section><h4>Pets (${u.pets.length})</h4>${u.pets.length ? `<ul class="pr-docs">${u.pets.map(p => `<li>${esc(p.descricao)}</li>`).join("")}</ul>` : `<p class="muted">Nenhum.</p>`}</section>
       <section><h4>Veículos (${u.veiculos.length})</h4>${u.veiculos.length ? `<ul class="pr-docs">${u.veiculos.map(v => `<li><b class="mono">${esc(v.placa || "sem placa")}</b> ${esc([v.marca, v.modelo, v.cor].filter(Boolean).join(" · "))}${v.vaga ? ` · vaga ${esc(v.vaga)}` : ""}${v.tag ? ` · TAG ${esc(v.tag)}` : ""}</li>`).join("")}</ul>` : `<p class="muted">Nenhum.</p>`}</section></div>
     ${miPode() ? `<section class="un-agua" id="un-f-agua"></section>` : ""}
@@ -7437,7 +7437,8 @@ function unEditor(){
       <div class="un-linhas">${u.pessoas.map((p, i) => `<div class="un-linha un-lp"><label class="field"><span>Nome</span><input class="input" data-pc="nome" data-i="${i}" value="${esc(p.nome || "")}" maxlength="120"></label>
         <label class="field"><span>Parentesco / relação</span><input class="input" data-pc="parentesco" data-i="${i}" value="${esc(p.parentesco || "")}" list="ue-dl-par" maxlength="60"></label>
         <label class="field"><span>Morador?</span>${snSel("morador", i, p.morador)}</label><label class="field"><span>Facial</span>${snSel("facial", i, p.facial)}</label><label class="field"><span>Barco</span>${snSel("barco", i, p.barco)}</label>
-        <label class="field un-larga"><span>Contatos</span><input class="input" data-pc="contatos" data-i="${i}" value="${esc(p.contatos || "")}" maxlength="300"></label>
+        <label class="field"><span>Telefone / celular</span><input class="input" data-pc="telefone" data-i="${i}" value="${esc(p.telefone || "")}" maxlength="60" inputmode="tel" placeholder="(21) 90000-0000"></label>
+        <label class="field un-larga"><span>Outros contatos</span><input class="input" data-pc="contatos" data-i="${i}" value="${esc(p.contatos || "")}" maxlength="300"></label>
         <button type="button" class="link danger un-x" data-rm="pessoas" data-i="${i}" aria-label="Tirar ${esc(p.nome || "esta pessoa")}">Tirar</button></div>`).join("") || `<p class="muted">Nenhuma pessoa. Use "+ Pessoa".</p>`}</div></div>
     <div class="os-grid">
       <div class="card ct-card"><div class="ct-h"><h3>Pets</h3><button type="button" class="btn small" id="ue-add-pet">+ Pet</button></div>
@@ -7456,7 +7457,7 @@ function unEditor(){
     $$("#uc-editor [data-vc]").forEach(el => { u.veiculos[+el.dataset.i][el.dataset.vc] = el.value.trim(); });
   };
   const add = (k, obj) => { ler(); u[k].push(obj); unEditor(); const l = $$(`#uc-editor [data-i="${u[k].length - 1}"]`); if (l.length) l[0].focus(); };
-  $("#ue-add-p").onclick = () => add("pessoas", {nome:"", parentesco:"", morador:"Sim", facial:"", barco:"", contatos:""});
+  $("#ue-add-p").onclick = () => add("pessoas", {nome:"", parentesco:"", morador:"Sim", facial:"", barco:"", telefone:"", contatos:""});
   $("#ue-add-pet").onclick = () => add("pets", {descricao:""});
   $("#ue-add-v").onclick = () => add("veiculos", {placa:"", marca:"", modelo:"", cor:"", vaga:"", tag:""});
   $$("#uc-editor [data-rm]").forEach(b => b.onclick = () => { ler(); u[b.dataset.rm].splice(+b.dataset.i, 1); unEditor(); });
@@ -7491,8 +7492,8 @@ function unImprimir(u){
       <tr><td class="k">Proprietário</td><td>${v(u.proprietario)}</td></tr>
       <tr><td class="k">Contatos (e-mail e telefone)</td><td>${v(u.contatos).replace(/\n/g, "<br>")}</td></tr>
       <tr><td class="k">Identidades</td><td>${v(u.identidade).replace(/\n/g, "<br>")}</td></tr></table>
-    <h2>Moradores, residentes e autorizações de acesso</h2><table><tr><th>Nome</th><th>Parentesco / relação</th><th>Morador?</th><th>Cadastro facial</th><th>Acesso barco?</th><th>Contatos</th></tr>
-      ${u.pessoas.map(p => `<tr><td>${v(p.nome)}</td><td>${v(p.parentesco)}</td><td>${v(p.morador)}</td><td>${v(p.facial)}</td><td>${v(p.barco)}</td><td>${v(p.contatos)}</td></tr>`).join("")}${vazias(4, 6)}</table>
+    <h2>Moradores, residentes e autorizações de acesso</h2><table><tr><th>Nome</th><th>Parentesco / relação</th><th>Morador?</th><th>Cadastro facial</th><th>Acesso barco?</th><th>Telefone</th><th>Contatos</th></tr>
+      ${u.pessoas.map(p => `<tr><td>${v(p.nome)}</td><td>${v(p.parentesco)}</td><td>${v(p.morador)}</td><td>${v(p.facial)}</td><td>${v(p.barco)}</td><td>${v(p.telefone)}</td><td>${v(p.contatos)}</td></tr>`).join("")}${vazias(4, 7)}</table>
     <h2>Pets</h2><table><tr><th>Pet (espécie, nome, porte)</th></tr>${u.pets.map(p => `<tr><td>${v(p.descricao)}</td></tr>`).join("")}${vazias(2, 1)}</table>
     <h2>Veículos</h2><table><tr><th>Vaga</th><th>Marca</th><th>Modelo</th><th>Cor</th><th>TAG?</th><th>Placa</th></tr>${u.veiculos.map(x => `<tr><td>${v(x.vaga)}</td><td>${v(x.marca)}</td><td>${v(x.modelo)}</td><td>${v(x.cor)}</td><td>${v(x.tag)}</td><td>${v(x.placa)}</td></tr>`).join("")}${vazias(2, 6)}</table>
     <h2>Correções e observações</h2><table>${vazias(4, 1)}</table>
@@ -7594,7 +7595,7 @@ function unLerCadastro(F){
       if (h === "bloco") m.bloco = c; else if (/^apt/.test(h)) m.apto = c; else if (/^proprietari/.test(h)) m.prop = c;
       else if (/^contatos \(e-?mail/.test(h)) m.contProp = c; else if (/^identidade/.test(h)) m.ident = c; else if (/^situacao/.test(h)) m.sit = c;
       else if (/^cadastros da unidade/.test(h)) m.nome = c; else if (/^parentesco/.test(h)) m.par = c; else if (/^morador/.test(h)) m.mor = c;
-      else if (/^cadastro facial/.test(h)) m.fac = c; else if (/^acesso barco/.test(h)) m.bar = c; else if (h === "contatos") m.cont = c; else if (/^pets?$/.test(h)) m.pet = c;
+      else if (/^cadastro facial/.test(h)) m.fac = c; else if (/^acesso barco/.test(h)) m.bar = c; else if (h === "contatos") m.cont = c; else if (/^(telefone|celular)/.test(h)) m.tel = c; else if (/^pets?$/.test(h)) m.pet = c;
     }
     if ("bloco" in m && "apto" in m && "nome" in m) { rc = r; col = m; }
   }
@@ -7622,7 +7623,7 @@ function unLerCadastro(F){
     const id = g(r, "ident"); if (id) u.identidade = u.identidade ? u.identidade + "\n" + id : id;
     const st = n(g(r, "sit")); if (st && !u.situacao) u.situacao = /alug/.test(st) ? "Alugado" : /propriet/.test(st) ? "Proprietário" : "";
     const nome = g(r, "nome"), cont = g(r, "cont");
-    if (nome) u.pessoas.push({nome, parentesco:g(r, "par"), morador:sn(g(r, "mor")), facial:sn(g(r, "fac")), barco:sn(g(r, "bar")), contatos:cont});
+    if (nome) u.pessoas.push({nome, parentesco:g(r, "par"), morador:sn(g(r, "mor")), facial:sn(g(r, "fac")), barco:sn(g(r, "bar")), telefone:g(r, "tel"), contatos:cont});
     else if (cont && u.pessoas.length) { const p = u.pessoas[u.pessoas.length - 1]; p.contatos = p.contatos ? p.contatos + " / " + cont : cont; }
     const pet = g(r, "pet"); if (pet) u.pets.push({descricao:pet});
     const vc = {vaga:g(r, "vaga"), marca:g(r, "marca"), modelo:g(r, "modelo"), cor:g(r, "cor"), tag:g(r, "tag"), placa:g(r, "placa")};
