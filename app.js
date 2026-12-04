@@ -9368,8 +9368,11 @@ if ($("#t-esreservas")) {
 // ---------- controle de compras (Compras e pendências; Administração) ----------
 // Igual à planilha "Controle de Compras e Cotações": Nº, Item, Status, Data de Compra, Previsão e Data Efetiva da Entrega.
 // Os alertas repetem as regras de cor da planilha (atrasada, sem previsão, datas trocadas, entregue sem data, item repetido).
-const CC = { lista:null, carregando:false, erro:"", em:0, q:"", st:"" };
+const CC = { lista:null, carregando:false, erro:"", em:0, q:"", st:"", cat:"" };
 const CC_ST = ["Aguardando Entrega", "Entregue", "Devolvido"];
+// categorias sugeridas; dá para escrever outra (as já usadas entram na lista)
+const CC_CATS = ["Limpeza", "Manutenção", "Escritório", "Jardinagem", "Piscina", "Segurança", "Obras e reformas", "Outros"];
+const ccCats = () => { const s = new Set(CC_CATS.map(norm)), l = CC_CATS.slice(); (CC.lista || []).forEach(c => { const k = String(c.categoria || "").trim(); if (k && !s.has(norm(k))) { s.add(norm(k)); l.push(k); } }); return l; };
 async function carregarCompras(forcar){
   if (!TEM_ADM || !S.token || CC.carregando || !podeAba("compras")) return;
   if (!forcar && CC.lista && Date.now() - CC.em < 60000) { renderCompras(); return; }
@@ -9403,23 +9406,28 @@ function renderCompras(){
   $("#cc-resumo").innerHTML = card("", "Total", L.length) + card("Aguardando Entrega", "Aguardando entrega", n("Aguardando Entrega")) + card("atrasadas", "Atrasadas", atras, atras ? "late" : "")
     + card("Entregue", "Entregues", n("Entregue")) + card("Devolvido", "Devolvidos", n("Devolvido"));
   $("#cc-st").value = CC.st;
+  const cats = ccCats(), nCat = k => L.filter(c => k === "-" ? !c.categoria : norm(c.categoria || "") === norm(k)).length;
+  $("#cc-cat").innerHTML = `<option value="">Todas as categorias</option>${cats.map(k => `<option value="${esc(k)}">${esc(k)} (${nCat(k)})</option>`).join("")}<option value="-">Sem categoria (${nCat("-")})</option>`;
+  $("#cc-cat").value = CC.cat;
   const q = norm(CC.q).trim();
-  const vis = L.filter(c => (!CC.st || (CC.st === "atrasadas" ? c._al.some(a => a.t === "Atrasada") : CC.st === "alertas" ? c._al.length : c.status === CC.st)) && (!q || norm([c.item, c.obs, c.numero].join(" ")).includes(q)));
+  const vis = L.filter(c => (!CC.st || (CC.st === "atrasadas" ? c._al.some(a => a.t === "Atrasada") : CC.st === "alertas" ? c._al.length : c.status === CC.st))
+    && (!CC.cat || (CC.cat === "-" ? !c.categoria : norm(c.categoria || "") === norm(CC.cat))) && (!q || norm([c.item, c.obs, c.numero, c.categoria].join(" ")).includes(q)));
   $("#cc-conta").textContent = `${vis.length} de ${L.length} compra${L.length === 1 ? "" : "s"}`;
   const pill = st => `<span class="cc-st ${st === "Entregue" ? "ok" : st === "Devolvido" ? "dev" : "ag"}">${esc(st)}</span>`;
   const d = v => v ? fData(v) : "—";
-  box.innerHTML = `<div class="tablebox md-hist cc-tab"><table><thead><tr><th class="num">Nº</th><th>Item</th><th>Status</th><th>Data de compra</th><th>Previsão de entrega</th><th>Entrega efetiva</th><th class="md-ac"><span class="sr-only">Ações</span></th></tr></thead><tbody>
+  box.innerHTML = `<div class="tablebox md-hist cc-tab"><table><thead><tr><th class="num">Nº</th><th>Item</th><th>Categoria</th><th>Status</th><th>Data de compra</th><th>Previsão de entrega</th><th>Entrega efetiva</th><th class="md-ac"><span class="sr-only">Ações</span></th></tr></thead><tbody>
     ${vis.length ? vis.map(c => `<tr class="cc-${c.status === "Entregue" ? "ok" : c.status === "Devolvido" ? "dev" : "ag"}"><td class="num">${c.numero}</td>
       <td><b>${esc(c.item)}</b>${c.obs ? `<span class="sub">${esc(c.obs)}</span>` : ""}${c._al.length ? `<span class="cc-als">${c._al.map(a => `<span class="cc-al ${a.g}">${esc(a.t)}</span>`).join("")}</span>` : ""}</td>
-      <td>${pill(c.status)}</td><td>${d(c.dataCompra)}</td><td class="${c._al.some(a => a.t === "Atrasada") ? "cc-atr" : ""}">${d(c.previsao)}</td><td>${d(c.entregaEm)}</td>
+      <td>${c.categoria ? `<span class="cc-cat">${esc(c.categoria)}</span>` : `<span class="muted">—</span>`}</td><td>${pill(c.status)}</td><td>${d(c.dataCompra)}</td><td class="${c._al.some(a => a.t === "Atrasada") ? "cc-atr" : ""}">${d(c.previsao)}</td><td>${d(c.entregaEm)}</td>
       <td class="md-ac">${c.status === "Aguardando Entrega" ? `<button type="button" class="btn small" data-cc-ent="${esc(c.id)}">Entregue</button>` : ""}<button type="button" class="md-ib" data-cc-ed="${esc(c.id)}" title="Editar" aria-label="Editar ${esc(c.item)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button></td></tr>`).join("")
-      : `<tr><td colspan="7"><div class="empty">${L.length ? "Nenhuma compra com esses filtros." : "Nenhuma compra registrada. Use <b>+ Nova compra</b> ou <b>Importar planilha</b>."}</div></td></tr>`}</tbody></table></div>`;
+      : `<tr><td colspan="8"><div class="empty">${L.length ? "Nenhuma compra com esses filtros." : "Nenhuma compra registrada. Use <b>+ Nova compra</b> ou <b>Importar planilha</b>."}</div></td></tr>`}</tbody></table></div>`;
 }
 function ccEditar(id){
   const c = id ? CC.lista.find(x => x.id === id) : null, v = c || {status:"Aguardando Entrega", dataCompra:hoje()};
   $("#modal-box").innerHTML = `<h3>${c ? `Compra nº ${c.numero}` : "Nova compra"}</h3>
     <form class="form" id="cc-f" novalidate autocomplete="off">
       <div class="field full"><label for="cc-item">Item <span class="req">*</span></label><input class="input" id="cc-item" maxlength="150" value="${esc(v.item || "")}" placeholder="Ex.: Envelopamento dos armários"></div>
+      <div class="field"><label for="cc-cat-f">Categoria</label><input class="input" id="cc-cat-f" list="cc-dl-cat" maxlength="40" value="${esc(v.categoria || "")}" placeholder="Escolha ou escreva"><datalist id="cc-dl-cat">${ccCats().map(k => `<option value="${esc(k)}">`).join("")}</datalist></div>
       <div class="field"><label for="cc-status">Status</label><select class="input" id="cc-status">${CC_ST.map(x => `<option ${x === v.status ? "selected" : ""}>${x}</option>`).join("")}</select></div>
       <div class="field"><label for="cc-dc">Data de compra</label><input class="input" type="date" id="cc-dc" value="${esc(v.dataCompra || "")}"></div>
       <div class="field"><label for="cc-pv">Previsão de entrega</label><input class="input" type="date" id="cc-pv" value="${esc(v.previsao || "")}"></div>
@@ -9434,14 +9442,15 @@ function ccEditar(id){
   $("#cc-ok").onclick = () => {
     const m = $("#cc-msg"); m.className = "hint err";
     if (!$("#cc-item").value.trim()) { m.textContent = "Escreva o item comprado."; return; }
-    enviar($("#cc-ok"), m, "compraSalvar", {compra:Object.assign(c ? {id:c.id} : {}, {item:$("#cc-item").value.trim(), status:$("#cc-status").value, dataCompra:$("#cc-dc").value, previsao:$("#cc-pv").value, entregaEm:$("#cc-ee").value, obs:$("#cc-obs").value.trim()})}, fim);
+    enviar($("#cc-ok"), m, "compraSalvar", {compra:Object.assign(c ? {id:c.id} : {}, {item:$("#cc-item").value.trim(), categoria:ccCatNome($("#cc-cat-f").value), status:$("#cc-status").value, dataCompra:$("#cc-dc").value, previsao:$("#cc-pv").value, entregaEm:$("#cc-ee").value, obs:$("#cc-obs").value.trim()})}, fim);
   };
   if ($("#cc-del")) $("#cc-del").onclick = ev => { const b = ev.target; if (!b.dataset.conf) { b.dataset.conf = "1"; b.textContent = "Confirmar exclusão"; return; } enviar(b, $("#cc-msg"), "compraSalvar", {op:"excluir", compra:{id:c.id}}, fim); };
 }
 // planilha: mesmas colunas da planilha do Pier
-const CC_COLS = [["numero","Itens",6],["item","Item",40],["status","Status",20],["dataCompra","Datas de Compra",16],["previsao","Previsão de Entrega",18],["entregaEm","Data Efetiva da Entrega",20],["obs","Observação",34]];
+const ccCatNome = s => { s = String(s || "").trim(); return ccCats().find(k => norm(k) === norm(s)) || s; };
+const CC_COLS = [["numero","Itens",6],["item","Item",40],["categoria","Categoria",18],["status","Status",20],["dataCompra","Datas de Compra",16],["previsao","Previsão de Entrega",18],["entregaEm","Data Efetiva da Entrega",20],["obs","Observação",34]];
 const CC_CAB = h => { const n = norm(h).replace(/\s+/g, " ").trim();
-  return /^(item|descricao|produto|servico)$/.test(n) ? "item" : /^status|^situacao/.test(n) ? "status" : /compra/.test(n) && /data/.test(n) ? "dataCompra" : /^previs/.test(n) ? "previsao" : /efetiva|entregue em|data de entrega|entrega efetiva/.test(n) ? "entregaEm" : /^observ/.test(n) ? "obs" : ""; };
+  return /^(item|descricao|produto|servico)$/.test(n) ? "item" : /^status|^situacao/.test(n) ? "status" : /compra/.test(n) && /data/.test(n) ? "dataCompra" : /^previs/.test(n) ? "previsao" : /efetiva|entregue em|data de entrega|entrega efetiva/.test(n) ? "entregaEm" : /^observ/.test(n) ? "obs" : /^(categoria|setor|tipo)$/.test(n) ? "categoria" : ""; };
 function ccExportar(){
   if (!CC.lista) return;
   try {
@@ -9469,6 +9478,7 @@ async function ccImportar(file){
         o.status = String(L[col.status] ?? "").trim();
         ["dataCompra","previsao","entregaEm"].forEach(k => { o[k] = k in col ? dataPlanilha(L[col[k]]) : ""; });
         o.obs = "obs" in col ? String(L[col.obs] ?? "").trim() : "";
+        o.categoria = "categoria" in col ? ccCatNome(L[col.categoria]) : "";
         lista.push(o);
       }
       aba = nome;
@@ -9480,7 +9490,7 @@ async function ccImportar(file){
   const ja = new Set(CC.lista.map(chave)), novas = lista.filter(x => !ja.has(chave(x))).length;
   $("#modal-box").innerHTML = `<h3>Importar planilha de compras</h3>
     <p>Aba <b>${esc(aba)}</b>: <b>${lista.length}</b> compra${lista.length === 1 ? "" : "s"} — <b>${novas}</b> nova${novas === 1 ? "" : "s"} e <b>${lista.length - novas}</b> já no sistema (mesmo item e data de compra), que ${lista.length - novas === 1 ? "será atualizada" : "serão atualizadas"}.</p>
-    <div class="tablebox md-hist"><table><thead><tr><th>Item</th><th>Status</th><th>Compra</th><th>Previsão</th><th>Entrega</th></tr></thead><tbody>${lista.slice(0, 8).map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.status || "Aguardando Entrega")}</td><td>${x.dataCompra ? fData(x.dataCompra) : "—"}</td><td>${x.previsao ? fData(x.previsao) : "—"}</td><td>${x.entregaEm ? fData(x.entregaEm) : "—"}</td></tr>`).join("")}</tbody></table></div>
+    <div class="tablebox md-hist"><table><thead><tr><th>Item</th><th>Categoria</th><th>Status</th><th>Compra</th><th>Previsão</th><th>Entrega</th></tr></thead><tbody>${lista.slice(0, 8).map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.categoria || "—")}</td><td>${esc(x.status || "Aguardando Entrega")}</td><td>${x.dataCompra ? fData(x.dataCompra) : "—"}</td><td>${x.previsao ? fData(x.previsao) : "—"}</td><td>${x.entregaEm ? fData(x.entregaEm) : "—"}</td></tr>`).join("")}</tbody></table></div>
     ${lista.length > 8 ? `<p class="hint">… e mais ${lista.length - 8}.</p>` : ""}
     <div class="actions" style="margin-top:12px"><button class="btn primary" type="button" id="ci-ok">Importar</button><button class="btn" type="button" id="ci-x">Cancelar</button><span class="hint" id="ci-msg"></span></div>`;
   $("#modal").hidden = false; $("#ci-x").onclick = fecharModal;
@@ -9493,6 +9503,7 @@ if ($("#t-compras")) {
   $("#cc-novo").addEventListener("click", () => CC.lista && ccEditar(null));
   $("#cc-q").addEventListener("input", ev => { CC.q = ev.target.value; renderCompras(); });
   $("#cc-st").addEventListener("change", ev => { CC.st = ev.target.value; renderCompras(); });
+  $("#cc-cat").addEventListener("change", ev => { CC.cat = ev.target.value; renderCompras(); });
   $("#cc-resumo").addEventListener("click", ev => { const b = ev.target.closest("[data-cc-f]"); if (b) { CC.st = CC.st === b.dataset.ccF ? "" : b.dataset.ccF; renderCompras(); } });
   $("#cc-corpo").addEventListener("click", ev => {
     const e = ev.target.closest("[data-cc-ed]"); if (e) { ccEditar(e.dataset.ccEd); return; }

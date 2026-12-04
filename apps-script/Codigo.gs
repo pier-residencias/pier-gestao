@@ -21,7 +21,8 @@ const ABAS = {
     nome: 'Controle de Compras',
     criar: true,
     cols: [['id', 'ID'], ['numero', 'Nº'], ['item', 'Item'], ['status', 'Status'], ['dataCompra', 'Data de Compra'], ['previsao', 'Previsão de Entrega'],
-      ['entregaEm', 'Data Efetiva da Entrega'], ['obs', 'Observação'], ['criadoEm', 'Criado em'], ['criadoPor', 'Criado por'], ['atualizadoEm', 'Atualizado em'], ['atualizadoPor', 'Atualizado por']],
+      ['entregaEm', 'Data Efetiva da Entrega'], ['obs', 'Observação'], ['criadoEm', 'Criado em'], ['criadoPor', 'Criado por'], ['atualizadoEm', 'Atualizado em'], ['atualizadoPor', 'Atualizado por'],
+      ['categoria', 'Categoria']],
     num: ['numero']
   },
   com: {
@@ -445,7 +446,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-11-30 Pier Gestão 2.0 — Unidades: telefone dos moradores';
+const VERSAO = '2026-12-04 Pier Gestão 2.0 — Controle de compras: categorias';
 
 function doGet() {
   TABS = {};
@@ -5197,11 +5198,11 @@ const COMPRA_ST = ['Aguardando Entrega', 'Entregue', 'Devolvido'];
 function compraData(v) { const s = String(v || '').trim(); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + 'T12:00:00')) ? s : ''; }
 function compraStatus(v) { const k = chaveNome(v); return COMPRA_ST.find(x => chaveNome(x) === k) || (/^entreg/.test(k) ? 'Entregue' : /^devol/.test(k) ? 'Devolvido' : /aguard/.test(k) ? 'Aguardando Entrega' : ''); }
 function comprasLista() {
-  return { compras: linhas(tabela('compra')).map(x => ({ id: x.id, numero: Number(x.numero) || 0, item: x.item, status: x.status, dataCompra: x.dataCompra, previsao: x.previsao,
+  return { compras: linhas(tabela('compra')).map(x => ({ id: x.id, numero: Number(x.numero) || 0, item: x.item, categoria: x.categoria || '', status: x.status, dataCompra: x.dataCompra, previsao: x.previsao,
     entregaEm: x.entregaEm, obs: x.obs, criadoPor: x.criadoPor, atualizadoEm: x.atualizadoEm, atualizadoPor: x.atualizadoPor })).sort((a, b) => a.numero - b.numero) };
 }
 function compraLimpa(v) {
-  const o = { item: texto(v.item, 150), status: compraStatus(v.status) || 'Aguardando Entrega', dataCompra: compraData(v.dataCompra), previsao: compraData(v.previsao), entregaEm: compraData(v.entregaEm), obs: texto(v.obs, 500) };
+  const o = { item: texto(v.item, 150), categoria: texto(v.categoria, 40), status: compraStatus(v.status) || 'Aguardando Entrega', dataCompra: compraData(v.dataCompra), previsao: compraData(v.previsao), entregaEm: compraData(v.entregaEm), obs: texto(v.obs, 500) };
   if (!o.item) throw falha('Escreva o item comprado.');
   return o;
 }
@@ -5235,7 +5236,7 @@ function compraImportar(r, conta) {
   lista.forEach((v, i) => {
     try {
       const o = compraLimpa(v), ja = mapa[chave(o)];
-      if (ja) { gravar(t, Object.assign(o, { atualizadoEm: agora(), atualizadoPor: conta.nome }), ja._row); atual++; return; }
+      if (ja) { if (!o.categoria) delete o.categoria; gravar(t, Object.assign(o, { atualizadoEm: agora(), atualizadoPor: conta.nome }), ja._row); atual++; return; }
       const nova = Object.assign(o, { id: novoId('CP'), numero: ++numero, criadoEm: agora(), criadoPor: conta.nome });
       novasLinhas.push(nova); mapa[chave(nova)] = nova; novos++;
     } catch (e) { erros.push('linha ' + (v._linha || i + 2) + ': ' + e.message); }
