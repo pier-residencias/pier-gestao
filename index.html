@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@500&family=Public+Sans:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="estilo.css?v=20261130ut">
+<link rel="stylesheet" href="estilo.css?v=20261207le">
 <link rel="stylesheet" href="termo.css?v=20261127te">
 <link rel="stylesheet" href="visual-2.css?v=20261204cc">
 <style>
@@ -118,7 +118,7 @@ html.pier-iniciando body>main,html.pier-iniciando body>header,html.pier-iniciand
 
 <main class="wrap">
   <section id="t-contagem" hidden>
-    <div class="sec-head"><h2 class="sec">Contagem de estoque<span class="setor-nome"></span></h2><span class="muted">Conte o que está guardado e digite a quantidade. Se for igual ao sistema, fica registrado como conferido. Se for diferente, explique o motivo: a Administração aprova antes de o estoque mudar.</span></div>
+    <div class="sec-head"><h2 class="sec">Contagem de estoque<span class="setor-nome"></span></h2><span class="muted invct-intro-padrao">Conte o que está guardado e digite a quantidade. Se for igual ao sistema, fica registrado como conferido. Se for diferente, explique o motivo: a Administração aprova antes de o estoque mudar.</span><span class="muted invct-intro-limp">Conte o que está guardado e digite a quantidade. Se for igual ao sistema, fica registrado como conferido. Se for diferente, o ajuste vai para a Administração aprovar antes de o estoque mudar.</span></div>
     <div id="invct-avisos"></div>
     <div class="toolbar">
       <input class="input" id="invct-busca" placeholder="Buscar item, código ou local" type="search">
@@ -126,10 +126,11 @@ html.pier-iniciando body>main,html.pier-iniciando body>header,html.pier-iniciand
       <select class="input" id="invct-cat" aria-label="Categoria"></select>
     </div>
     <div class="tablebox invct-tab"><table>
-      <thead><tr><th>Item</th><th class="n">No sistema</th><th>Contei</th><th>Resultado</th><th>Justificativa</th></tr></thead>
+      <thead><tr><th>Item</th><th class="n">No sistema</th><th>Contei</th><th>Resultado</th><th>Justificativa</th><th class="invct-ac-h"><span class="sr-only">Ações</span></th></tr></thead>
       <tbody id="invct-body"></tbody>
     </table></div>
     <div class="invct-barra"><span id="invct-resumo" class="muted"></span><button class="btn" type="button" id="invct-limpar" hidden>Limpar</button><button class="btn primary" type="button" id="invct-enviar" disabled>Enviar contagem</button></div>
+    <p class="invct-fora-box"><button type="button" class="link" id="invct-fora" hidden></button></p>
     <h3 class="sub-sec">Minhas contagens</h3>
     <div class="tablebox"><table>
       <thead><tr><th>Nº</th><th>Item</th><th class="n">Sistema → contado</th><th>Situação</th><th class="hide-s">Contado em</th><th class="hide-m">Decisão</th><th></th></tr></thead>
@@ -862,7 +863,7 @@ html.pier-iniciando body>main,html.pier-iniciando body>header,html.pier-iniciand
 <script src="nfe.js?v=20261101os5"></script>
 <script src="vendor/qrcode.js?v=2.0.4"></script>
 <script src="termo.js?v=20261127te"></script>
-<script src="app.js?v=20261204cc"></script>
+<script src="app.js?v=20261207le"></script>
 
 </body>
 </html>

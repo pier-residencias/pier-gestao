@@ -1350,3 +1350,14 @@ tr.md-inat td{opacity:.6}
 #invap-integ .invap-lista{margin-bottom:18px}
 .invct-tab tr.invct-bloq .pill{white-space:normal;line-height:1.35}
 
+
+/* Limpeza: contagem só com o ajuste (sem a coluna Justificativa) */
+.invct-sem-just .invct-tab th:nth-child(5),.invct-sem-just .invct-tab .invct-just{display:none}
+.invct-sem-just .invct-intro-padrao,#t-contagem:not(.invct-sem-just) .invct-intro-limp{display:none}
+/* contagem: editar / excluir / itens fora da lista */
+#t-contagem:not(.invct-com-ac) .invct-ac-h{display:none}
+.invct-tab .invct-ac{white-space:nowrap;text-align:right;width:1%}.invct-tab .invct-ac .md-ib+.md-ib{margin-left:4px}
+
+.invct-vendo-fora .invct-tab .invct-cont,.invct-vendo-fora .invct-tab .invct-res,.invct-vendo-fora .invct-tab .invct-just,.invct-vendo-fora .invct-tab th:nth-child(3),.invct-vendo-fora .invct-tab th:nth-child(4),.invct-vendo-fora .invct-tab th:nth-child(5),.invct-vendo-fora .invct-barra{visibility:hidden}
+.invct-fora-box{margin:6px 0 0;text-align:right}
+@media (max-width:640px){.invct-tab .invct-ac{grid-column:1/-1;text-align:right}}
