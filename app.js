@@ -10110,6 +10110,7 @@ function renderContagem(){
   sc.innerHTML = `<option value="">Todas as categorias</option>` + cats.map(l => `<option ${l===INV_CT.cat?"selected":""}>${esc(l)}</option>`).join("");
   if (document.activeElement !== $("#invct-busca")) $("#invct-busca").value = INV_CT.q;
   $("#t-contagem").classList.toggle("invct-sem-just", invSemJust());
+  if ($("#invct-entrada")) $("#invct-entrada").hidden = !can("registrar_entrada");
   // avisos do topo
   const rec = invCtParaRecontar();
   const avisos = [];
@@ -10162,6 +10163,7 @@ function invCtResultado(i, v, mudou){
   const q = invCtNum(v.qtd);
   if (v.qtd === undefined || v.qtd === "") return `<span class="muted">—</span>`;
   if (!Number.isFinite(q) || q < 0) return `<span class="invct-dif falta">Número inválido</span>`;
+  if (invSemJust() && q < Number(i.qtd)) return `<span class="invct-dif falta">Saída (consumo) ${fNum(Number(i.qtd) - q)}</span>`;
   return invCtDif(q - Number(i.qtd));
 }
 function invCtResumo(){
@@ -10238,6 +10240,7 @@ if ($("#t-contagem")) {
     const ed = e.target.closest("[data-cted]"); if (ed) { abrirItem(ed.dataset.cted); return; }
     const dl = e.target.closest("[data-ctdel]"); if (dl) { invCtExcluir(dl.dataset.ctdel); return; }
     const vo = e.target.closest("[data-ctvolta]"); if (vo) { enviar(vo, null, "itemForaLista", {id:vo.dataset.ctvolta, fora:false}); return; }
+    if (e.target.closest("#invct-entrada")) { setTab("registrar"); const b = $('#seg [data-tipo="entrada"]'); if (b) b.click(); return; }
     if (e.target.closest("#invct-fora")) { INV_CT.fora = !INV_CT.fora; renderContagem(); return; }
     const c = e.target.closest("[data-ctcancel]");
     if (c) { const ct = (S.contagens||[]).find(x => x.id === c.dataset.ctcancel); if (ct) enviar(c, null, "contagemCancelar", {id:ct.id, versao:ct.versao}); }

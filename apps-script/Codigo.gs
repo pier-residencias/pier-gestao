@@ -446,7 +446,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-07 Pier Gestão 2.0 — Contagem: ajuste sem justificativa (Limpeza), editar e excluir itens';
+const VERSAO = '2026-12-07 Pier Gestão 2.0 — Limpeza: o que falta na contagem vira saída (consumo)';
 
 function doGet() {
   TABS = {};
@@ -6562,7 +6562,7 @@ function contagemEnviar(r, conta) {
   const itens = linhas(tabela('itens')), movs = linhas(tabela('movs')), tc = tabela('cont'), conts = linhas(tc);
   const ult = ultimasMovs(movs), numero = proximoNumeroContagem(conts), bloq = itensBloqueados();
   const lote = lista.length > 1 ? 'L' + Date.now().toString(36).toUpperCase() : '';
-  const vistos = {}, sol = [], conf = [], erros = [];
+  const vistos = {}, sol = [], conf = [], erros = [], cons = [];
   lista.forEach((l, k) => {
     const it = itens.find(x => x.id === l.itemId);
     if (!it) { erros.push('Linha ' + (k + 1) + ': item não encontrado. Atualize a página.'); return; }
@@ -6579,19 +6579,32 @@ function contagemEnviar(r, conta) {
     const pend = contagemPendenteDoItem(conts, it.id);
     if (pend) { erros.push(it.nome + ': já tem um ajuste aguardando aprovação (' + pend.numero + ').'); return; }
     if (arred(qtd) === arred(saldo)) { conf.push(movConferencia(it, qtd, conta, l.justificativa)); return; }
+    // Limpeza (pedido de 07/12/2026): o que falta na contagem é o consumo → vira Saída na hora; o que sobra continua indo para aprovação
+    if (setorDe(it) === 'Limpeza' && qtd < saldo) { cons.push({ it, qtd, saldo, obs: texto(l.justificativa, 300) }); return; }
     // Limpeza (pedido de 07/12/2026): só o ajuste, sem justificativa; continua indo para a aprovação da Administração
     const just = texto(l.justificativa, 300) || (setorDe(it) === 'Limpeza' ? 'Ajuste de estoque (Limpeza)' : '');
     if (!just) { erros.push(it.nome + ': explique a diferença (o sistema tem ' + fmt(saldo) + ', você contou ' + fmt(qtd) + ').'); return; }
     sol.push(novaSolicitacao(it, qtd, just, conta, { numero, lote, ultimaMov: ult[it.id] || '', origem: texto(r.origem, 40) || 'Contagem' }));
   });
   if (erros.length) throw falha(erros.slice(0, 8).join(' ') + (erros.length > 8 ? ' (e mais ' + (erros.length - 8) + ')' : '') + ' Nada foi enviado: corrija e envie de novo.');
+  const ti = tabela('itens'), movsCons = cons.map(x => {
+    const atualIt = linhas(ti).find(y => y.id === x.it.id);
+    gravar(ti, { qtd: arred(x.qtd), atualizadoEm: agora() }, atualIt._row);
+    SALDO_OK[x.it.id] = true;
+    const q = arred(x.saldo - x.qtd);
+    return { id: novoId('M'), data: hoje(), tipo: TIPOS.saida, itemId: x.it.id, itemCodigo: x.it.codigo, itemNome: x.it.nome, qtd: q, unidade: x.it.unidade, delta: -q,
+      responsavel: conta.nome, destino: 'Consumo (apurado na contagem)', motivo: 'Contagem: o sistema tinha ' + fmt(x.saldo) + ', foram contados ' + fmt(x.qtd),
+      obs: x.obs, registradoPor: conta.nome, criadoEm: agora() };
+  });
   gravarVarias(tc, sol);
-  gravarVarias(tabela('movs'), conf);
+  gravarVarias(tabela('movs'), conf.concat(movsCons));
+  movsCons.forEach(m => auditar(conta, 'Consumo apurado na contagem', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · saída de ' + fmt(m.qtd) + ' ' + m.unidade));
   sol.forEach(c => auditarContagem(conta, 'Contagem enviada para aprovação', c));
   conf.forEach(m => auditar(conta, 'Conferência sem divergência', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · conferido ' + fmt(m.qtd) + ' ' + m.unidade));
   AUDIT_FEITO = true;
   const partes = [];
   if (sol.length) partes.push(sol.length === 1 ? 'ajuste ' + sol[0].numero + ' enviado para aprovação' : sol.length + ' ajustes enviados para aprovação');
+  if (movsCons.length) partes.push(movsCons.length === 1 ? 'saída (consumo) lançada em 1 item' : 'saída (consumo) lançada em ' + movsCons.length + ' itens');
   if (conf.length) partes.push(conf.length === 1 ? '1 item conferido sem diferença' : conf.length + ' itens conferidos sem diferença');
   return partes.join(' e ').replace(/^./, x => x.toUpperCase()) + '.';
 }
