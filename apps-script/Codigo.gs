@@ -40,10 +40,10 @@ const ABAS = {
       ['id', 'ID'], ['codigo', 'Código'], ['nome', 'Item'], ['categoria', 'Categoria'],
       ['tipoItem', 'Tipo'], ['unidade', 'Unidade'], ['local', 'Local'], ['qtd', 'Estoque'],
       ['minimo', 'Mínimo'], ['obs', 'Observação'], ['criadoEm', 'Criado em'], ['atualizadoEm', 'Atualizado em'],
-      ['setor', 'Setor']
+      ['setor', 'Setor'], ['foraLista', 'Fora da contagem']
     ],
     num: ['qtd', 'minimo'],
-    opcionais: ['setor']
+    opcionais: ['setor', 'foraLista']
   },
   movs: {
     nome: 'Movimentacoes',
@@ -446,7 +446,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-04 Pier Gestão 2.0 — Controle de compras: categorias';
+const VERSAO = '2026-12-07 Pier Gestão 2.0 — Contagem: ajuste sem justificativa (Limpeza), editar e excluir itens';
 
 function doGet() {
   TABS = {};
@@ -594,6 +594,7 @@ function doPost(e) {
         case 'devolver': pode('devolver'); msg = devolver(req, nome, conta); break;
         case 'salvarItem': pode((req.item || {}).id ? 'itens_editar' : 'itens_cadastrar'); msg = salvarItem(req, nome, conta); break;
         case 'excluirItem': pode('itens_editar'); msg = excluirItem(req.id, conta); break;
+        case 'itemForaLista': pode('itens_editar'); msg = itemForaLista(req, conta); break;
         case 'apagarListaSetor': msg = apagarListaSetor(req, conta); break;
         case 'estornar': pode('historico_estornar'); msg = estornar(req, nome, conta); break;
         case 'salvarUsuario': pode('usuarios'); msg = salvarUsuario(req, conta); extra.equipe = equipe(); break;
@@ -889,6 +890,18 @@ function excluirItem(id, conta) {
   return 'Item excluído. O histórico continua guardado.';
 }
 
+// Tirar da lista de contagem (07/12/2026): o item com saldo sai só da contagem; cadastro, saldo e histórico ficam guardados
+function itemForaLista(r, conta) {
+  const ti = tabela('itens');
+  const it = linhas(ti).find(x => x.id === String(r.id || ''));
+  if (!it) throw falha('Item não encontrado. Atualize a página.');
+  exigirSetor(conta, setorDe(it));
+  exigirItemLivre(it.id, it.nome);
+  const fora = !!r.fora;
+  gravar(ti, { foraLista: fora ? 'Sim' : '', atualizadoEm: agora() }, it._row);
+  AUDIT_DET = (fora ? 'Tirou da lista de contagem: ' : 'Voltou para a lista de contagem: ') + it.codigo + ' ' + it.nome + ' (' + it.id + ') · saldo ' + fmt(Number(it.qtd) || 0) + ' ' + it.unidade;
+  return fora ? it.nome + ' saiu da lista de contagem. O cadastro e o histórico continuam guardados.' : it.nome + ' voltou para a lista de contagem.';
+}
 
 function estornar(r, nome, conta) {
   const motivo = texto(r.motivo, 160);
@@ -6566,7 +6579,8 @@ function contagemEnviar(r, conta) {
     const pend = contagemPendenteDoItem(conts, it.id);
     if (pend) { erros.push(it.nome + ': já tem um ajuste aguardando aprovação (' + pend.numero + ').'); return; }
     if (arred(qtd) === arred(saldo)) { conf.push(movConferencia(it, qtd, conta, l.justificativa)); return; }
-    const just = texto(l.justificativa, 300);
+    // Limpeza (pedido de 07/12/2026): só o ajuste, sem justificativa; continua indo para a aprovação da Administração
+    const just = texto(l.justificativa, 300) || (setorDe(it) === 'Limpeza' ? 'Ajuste de estoque (Limpeza)' : '');
     if (!just) { erros.push(it.nome + ': explique a diferença (o sistema tem ' + fmt(saldo) + ', você contou ' + fmt(qtd) + ').'); return; }
     sol.push(novaSolicitacao(it, qtd, just, conta, { numero, lote, ultimaMov: ult[it.id] || '', origem: texto(r.origem, 40) || 'Contagem' }));
   });

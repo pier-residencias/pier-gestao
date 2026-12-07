@@ -10075,7 +10075,7 @@ const INV_CT_ST = {Pendente:"st-aberta", Aprovada:"s-ok", Rejeitada:"s-zero", Re
 const invCtPill = st => `<span class="pill ${INV_CT_ST[st]||"p-ajuste"}">${esc(st)}</span>`;
 const invCtDif = d => { d = Number(d)||0; return d === 0 ? `<span class="invct-dif igual">Igual</span>` : d < 0 ? `<span class="invct-dif falta">Falta ${fNum(-d)}</span>` : `<span class="invct-dif sobra">Sobra ${fNum(d)}</span>`; };
 const invCtData = s => s ? `${fData(String(s).slice(0,10))} ${esc(String(s).slice(11,16))}` : "—";
-const INV_CT = {q:"", local:"", cat:"", val:new Map(), msg:"", enviando:false};
+const INV_CT = {q:"", local:"", cat:"", val:new Map(), msg:"", enviando:false, fora:false};
 const INV_AP = {sel:new Set(), filtro:"Aprovada", aberto:null, enviando:false, ultimos:[]};
 // "minha" vem do servidor, que compara o identificador fixo da conta (não o nome)
 const invCtEhMinha = c => c.minha !== undefined ? !!c.minha : c.contadoPor === S.usuario;
@@ -10093,7 +10093,13 @@ function invCtBadges(){
 
 function renderContagem(){
   if (!$("#t-contagem")) return;
-  const todos = itensArr().slice().sort((a,b) => String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+  // itens tirados da lista ficam de fora (botão no rodapé mostra e traz de volta)
+  const todosSetor = itensArr().slice().sort((a,b) => String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+  const nFora = todosSetor.filter(i => i.foraLista === "Sim").length; if (!nFora) INV_CT.fora = false;
+  const todos = todosSetor.filter(i => (i.foraLista === "Sim") === INV_CT.fora);
+  const edItem = can("itens_editar");
+  $("#t-contagem").classList.toggle("invct-com-ac", edItem); $("#t-contagem").classList.toggle("invct-vendo-fora", INV_CT.fora);
+  $("#invct-fora").hidden = !nFora; $("#invct-fora").textContent = INV_CT.fora ? "← Voltar para a lista de contagem" : `Itens fora da lista (${nFora})`;
   const pend = new Map((S.contagens||[]).filter(c => c.status === "Pendente").map(c => [c.itemId, c]));
   const ajPend = S.ajPend || new Set();
   // filtros
@@ -10103,6 +10109,7 @@ function renderContagem(){
   sl.innerHTML = `<option value="">Todos os locais</option>` + locais.map(l => `<option ${l===INV_CT.local?"selected":""}>${esc(l)}</option>`).join("");
   sc.innerHTML = `<option value="">Todas as categorias</option>` + cats.map(l => `<option ${l===INV_CT.cat?"selected":""}>${esc(l)}</option>`).join("");
   if (document.activeElement !== $("#invct-busca")) $("#invct-busca").value = INV_CT.q;
+  $("#t-contagem").classList.toggle("invct-sem-just", invSemJust());
   // avisos do topo
   const rec = invCtParaRecontar();
   const avisos = [];
@@ -10127,6 +10134,7 @@ function renderContagem(){
         <td class="invct-cont"><label class="invct-lbl" for="invctq-${esc(i.id)}">Contei</label><input class="input num invct-q" id="invctq-${esc(i.id)}" inputmode="decimal" autocomplete="off" placeholder="—" value="${esc(v.qtd||"")}" aria-label="Quantidade contada de ${esc(i.nome)}"></td>
         <td class="invct-res">${invCtResultado(i, v, mudou)}</td>
         <td class="invct-just"><input class="input" id="invctj-${esc(i.id)}" placeholder="Por que está diferente?" value="${esc(v.just||"")}" aria-label="Justificativa da diferença em ${esc(i.nome)}" ${invCtPrecisaJust(i, v) ? "" : "hidden"}></td>`}
+        ${edItem ? `<td class="invct-ac">${INV_CT.fora ? `<button type="button" class="btn small" data-ctvolta="${esc(i.id)}">Voltar para a lista</button>` : `<button type="button" class="md-ib" data-cted="${esc(i.id)}" title="Editar" aria-label="Editar ${esc(i.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button><button type="button" class="md-ib del" data-ctdel="${esc(i.id)}" title="Excluir" aria-label="Excluir ${esc(i.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button>`}</td>` : ""}
       </tr>`;
     }).join("") : `<tr><td colspan="5"><div class="empty">${todos.length ? "Nenhum item com esses filtros." : "Nenhum item cadastrado neste setor."}</div></td></tr>`;
   }
@@ -10134,7 +10142,20 @@ function renderContagem(){
   renderMinhasContagens();
   invCtBadges();
 }
+// Excluir na contagem: zerado e sem ajuste pendente → exclui do cadastro; com saldo → só sai da lista (pedido de 07/12/2026)
+function invCtExcluir(id){
+  const it = S.itens.get(id); if (!it) return;
+  const pend = (S.ajPend || new Set()).has(id), zerado = Number(it.qtd) === 0 && !pend;
+  $("#modal-box").innerHTML = `<h3>${zerado ? "Excluir item" : "Tirar da lista de contagem"}</h3>
+    <p><b>${esc(it.nome)}</b> <span class="mono muted">${esc(it.codigo || "")}</span> · saldo <b>${fNum(it.qtd)}</b> ${esc(it.unidade || "")}</p>
+    <p>${zerado ? "O item está zerado e será <b>excluído do cadastro</b>. O histórico de movimentações continua guardado."
+      : `O item ${pend ? "tem um ajuste aguardando aprovação" : "ainda tem saldo"}, então ele <b>sai só da lista de contagem</b>: o cadastro, o saldo e o histórico ficam guardados. Para trazer de volta, use <b>Itens fora da lista</b>, no fim da página.`}</p>
+    <div class="actions"><button class="btn danger" type="button" id="ctx-ok">${zerado ? "Excluir item" : "Tirar da lista"}</button><button class="btn" type="button" id="ctx-x">Cancelar</button><span class="hint" id="ctx-msg"></span></div>`;
+  $("#modal").hidden = false; $("#ctx-x").onclick = fecharModal; $("#ctx-x").focus();
+  $("#ctx-ok").onclick = () => { INV_CT.val.delete(id); enviar($("#ctx-ok"), $("#ctx-msg"), zerado ? "excluirItem" : "itemForaLista", zerado ? {id} : {id, fora:true}, fecharModal); };
+}
 function invCtNum(v){ const t = String(v==null?"":v).trim(); if (t === "") return NaN; return pQtd(t); }
+const invSemJust = () => S.setor === "Limpeza"; // Limpeza: só o ajuste, sem justificativa (07/12/2026)
 function invCtPrecisaJust(i, v){ const q = invCtNum(v.qtd); return Number.isFinite(q) && q >= 0 && q !== Number(i.qtd); }
 function invCtResultado(i, v, mudou){
   if (mudou) return `<span class="invct-dif falta" title="O saldo mudou enquanto você contava">Saldo mudou: confira de novo</span>`;
@@ -10175,7 +10196,7 @@ async function invCtEnviar(){
     const i = S.itens.get(id), q = invCtNum(v.qtd);
     if (!Number.isFinite(q) || q < 0) { erros.push(`${i.nome}: quantidade inválida`); return; }
     if (v.saldoVisto !== undefined && Number(v.saldoVisto) !== Number(i.qtd)) { erros.push(`${i.nome}: o saldo mudou para ${fNum(i.qtd)}, confira e digite de novo`); return; }
-    if (q !== Number(i.qtd) && !String(v.just||"").trim()) { erros.push(`${i.nome}: explique a diferença`); return; }
+    if (q !== Number(i.qtd) && !invSemJust() && !String(v.just||"").trim()) { erros.push(`${i.nome}: explique a diferença`); return; }
     itens.push({itemId:id, qtd:q, saldoVisto:Number(v.saldoVisto ?? i.qtd), justificativa:String(v.just||"").trim()});
   });
   if (erros.length) { INV_CT.msg = `<div class="notice crit"><b>Confira antes de enviar:</b> ${esc(erros.slice(0,6).join("; "))}${erros.length>6?"; e mais "+(erros.length-6):""}.</div>`; renderContagem(); $("#invct-avisos").scrollIntoView({block:"nearest"}); return; }
@@ -10214,6 +10235,10 @@ if ($("#t-contagem")) {
   $("#invct-limpar").addEventListener("click", () => { INV_CT.val.clear(); INV_CT.msg = ""; renderContagem(); });
   $("#t-contagem").addEventListener("click", e => {
     const r = e.target.closest("[data-recontar]"); if (r) { invCtIrPara(r.dataset.recontar); return; }
+    const ed = e.target.closest("[data-cted]"); if (ed) { abrirItem(ed.dataset.cted); return; }
+    const dl = e.target.closest("[data-ctdel]"); if (dl) { invCtExcluir(dl.dataset.ctdel); return; }
+    const vo = e.target.closest("[data-ctvolta]"); if (vo) { enviar(vo, null, "itemForaLista", {id:vo.dataset.ctvolta, fora:false}); return; }
+    if (e.target.closest("#invct-fora")) { INV_CT.fora = !INV_CT.fora; renderContagem(); return; }
     const c = e.target.closest("[data-ctcancel]");
     if (c) { const ct = (S.contagens||[]).find(x => x.id === c.dataset.ctcancel); if (ct) enviar(c, null, "contagemCancelar", {id:ct.id, versao:ct.versao}); }
   });
