@@ -446,7 +446,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-07 Pier Gestão 2.0 — Limpeza: o que falta na contagem vira saída (consumo)';
+const VERSAO = '2026-12-08 Pier Gestão 2.0 — Lembretes por e-mail: abre mesmo com erro e mostra o motivo';
 
 function doGet() {
   TABS = {};
@@ -545,7 +545,10 @@ function doPost(e) {
     if (req.acao === 'grTermoPdf') { espExigir(conta); return json(Object.assign(base, { pdf: grTermoPdf(req) })); }
     if (req.acao === 'pendLembretes') {
       if (conta.perfil !== PERFIL_TOTAL && !conta.perms.usuarios) negar();
-      const r = pendLembretesAcao(String(req.op || 'status'), conta, req);
+      // 08/12/2026: erro inesperado aqui aparece com a mensagem do Google (só para quem administra), em vez de só o código
+      let r;
+      try { r = pendLembretesAcao(String(req.op || 'status'), conta, req); }
+      catch (e) { if (e && e.paraUsuario) throw e; console.error('Pier Gestão: lembretes (' + (req.op || 'status') + ')', e); throw falha('Lembretes: ' + String((e && e.message) || e).slice(0, 300)); }
       if (req.op && req.op !== 'status' && req.op !== 'previa') auditar(conta, 'Lembretes de pendências', r.msg || '');
       return json(Object.assign(base, r));
     }
@@ -4560,7 +4563,9 @@ function lembretePendencias() {
   if (!lock.tryLock(30000)) return;
   try { lembEnviar(false); } finally { lock.releaseLock(); }
 }
-function lembAtivo() { return ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === LEMB_FUNCAO); }
+// sem permissão para ver os acionadores, a tela abre assim mesmo e mostra o aviso (ativo = null)
+let LEMB_ERRO_ACION = '';
+function lembAtivo() { try { return ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === LEMB_FUNCAO); } catch (e) { LEMB_ERRO_ACION = String((e && e.message) || e).slice(0, 300); console.error('Pier Gestão: lembretes, acionadores', e); return null; } }
 function pendLembretesAcao(op, conta, req) {
   if (op === 'config') { lembSalvarCfg((req && req.cfg) || {}); return Object.assign(lembStatus(), { msg: 'Texto e formato do e-mail salvos.' }); }
   if (op === 'previa') {
@@ -4585,7 +4590,7 @@ function pendLembretesAcao(op, conta, req) {
 function lembStatus() {
   const d = lembDados(), sind = emailsDoSetor('Síndico');
   return { lembretes: {
-    ativo: lembAtivo(), ultimo: PropertiesService.getScriptProperties().getProperty('LEMB_PEND_ULTIMO') || '',
+    ativo: lembAtivo(), erroAcionador: LEMB_ERRO_ACION, ultimo: PropertiesService.getScriptProperties().getProperty('LEMB_PEND_ULTIMO') || '',
     previa: Object.keys(d.grupos).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(resp => ({ resp, n: d.grupos[resp].length,
       atrasadas: d.grupos[resp].filter(p => { const pz = lembPrazo(p); return pz && pz < d.hj; }).length, emails: emailsDoSetor(resp).length })),
     semResp: d.semResp.length, sindico: sind.length, cfg: lembCfg() } };
