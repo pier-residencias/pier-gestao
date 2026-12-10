@@ -446,7 +446,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-08 Pier Gestão 2.0 — Lembretes por e-mail: abre mesmo com erro e mostra o motivo';
+const VERSAO = '2026-12-10 Pier Gestão 2.0 — Limpeza: estoque lançado à mão e botão Zerar estoque';
 
 function doGet() {
   TABS = {};
@@ -570,7 +570,7 @@ function doPost(e) {
 
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) throw falha('O sistema está ocupado com outro registro. Tente de novo em alguns segundos.');
-    const escritaEstoque = ['registrar','devolver','salvarItem','excluirItem','estornar','importarContagem','contagemEnviar','contagemDecidir','contagemCancelar','itemLiberar'].includes(req.acao);
+    const escritaEstoque = ['zerarEstoqueSetor','registrar','devolver','salvarItem','excluirItem','estornar','importarContagem','contagemEnviar','contagemDecidir','contagemCancelar','itemLiberar'].includes(req.acao);
     let msg, extra = {}, terminou = false;
     try {
       if (escritaEstoque) {
@@ -599,6 +599,7 @@ function doPost(e) {
         case 'excluirItem': pode('itens_editar'); msg = excluirItem(req.id, conta); break;
         case 'itemForaLista': pode('itens_editar'); msg = itemForaLista(req, conta); break;
         case 'apagarListaSetor': msg = apagarListaSetor(req, conta); break;
+        case 'zerarEstoqueSetor': msg = zerarEstoqueSetor(req, conta); break;
         case 'estornar': pode('historico_estornar'); msg = estornar(req, nome, conta); break;
         case 'salvarUsuario': pode('usuarios'); msg = salvarUsuario(req, conta); extra.equipe = equipe(); break;
         case 'acessoUsuario': pode('usuarios'); msg = acessoUsuario(req, conta); extra.equipe = equipe(); break;
@@ -878,6 +879,33 @@ function apagarListaSetor(r, conta) {
   its.forEach(x => { SALDO_OK[x.id] = true; });
   AUDIT_DET = 'Apagou a lista do estoque da ' + setor + ': ' + its.length + ' item(ns)' + (canc ? ', ' + canc + ' contagem(ns) pendente(s) cancelada(s)' : '') + '. Cópia: ' + nomeArq;
   return its.length + ' ite' + (its.length === 1 ? 'm excluído' : 'ns excluídos') + ' da lista da ' + setor + '. Cópia de segurança no Drive: "' + nomeArq + '" (pasta Cópias do estoque - Pier Gestão).' + (canc ? ' ' + canc + ' contagem(ns) pendente(s) cancelada(s).' : '') + (regs.length ? ' As planilhas já importadas foram liberadas para importar de novo.' : '');
+}
+// 10/12/2026: zera o saldo de todos os itens da Limpeza (os itens continuam; cada zeragem fica no histórico como saída)
+function zerarEstoqueSetor(r, conta) {
+  if (conta.perfil !== PERFIL_TOTAL) { const e = falha('Só a Administração pode zerar o estoque.'); e.negado = true; throw e; }
+  const setor = setorDe({ setor: texto(r.setor, 40) });
+  if (setor !== 'Limpeza') throw falha('Só o estoque da Limpeza pode ser zerado por aqui.');
+  if (String(r.confirma || '').trim().toUpperCase() !== 'ZERAR') throw falha('Digite ZERAR para confirmar.');
+  const ti = tabela('itens'), its = linhas(ti).filter(x => setorDe(x) === setor);
+  const ids = {}; its.forEach(x => { ids[x.id] = true; });
+  const tc = tabela('cont'), conts = linhas(tc).filter(c => ids[c.itemId]);
+  if (conts.some(c => c.etapa === 'aplicando')) throw falha('Há um ajuste de contagem sendo aplicado agora. Tente de novo em alguns minutos.');
+  let canc = 0;
+  conts.filter(c => c.status === CONT_STATUS.pendente || c.status === CONT_STATUS.reconferir).forEach(c => {
+    gravar(tc, { status: CONT_STATUS.cancelada, decididoPor: conta.usuario, decididoPorId: conta.id || '', decididoPorNome: conta.nome, decididoEm: agoraSeg(), motivoDecisao: 'Estoque da ' + setor + ' zerado pela Administração', versao: Number(c.versao || 0) + 1 }, c._row); canc++;
+  });
+  const movs = [];
+  its.filter(x => arred(Number(x.qtd) || 0) !== 0).forEach(x => {
+    const s = arred(Number(x.qtd) || 0);
+    gravar(ti, { qtd: 0, atualizadoEm: agora() }, x._row);
+    SALDO_OK[x.id] = true;
+    movs.push({ id: novoId('M'), data: hoje(), tipo: s > 0 ? TIPOS.saida : TIPOS.entrada, itemId: x.id, itemCodigo: x.codigo, itemNome: x.nome, qtd: Math.abs(s), unidade: x.unidade, delta: -s,
+      responsavel: conta.nome, destino: s > 0 ? 'Estoque zerado (recomeço da contagem)' : '', motivo: 'Estoque da ' + setor + ' zerado pela Administração (tinha ' + fmt(s) + ')', obs: '', registradoPor: conta.nome, criadoEm: agora() });
+  });
+  if (movs.length) gravarVarias(tabela('movs'), movs);
+  AUDIT_DET = 'Zerou o estoque da ' + setor + ': ' + movs.length + ' item(ns) com saldo' + (canc ? ', ' + canc + ' contagem(ns) pendente(s) cancelada(s)' : '');
+  return movs.length ? 'Estoque da ' + setor + ' zerado: ' + movs.length + ' ite' + (movs.length === 1 ? 'm' : 'ns') + ' com saldo agora estão em 0. Os itens continuam na lista e o histórico guarda os saldos antigos.' + (canc ? ' ' + canc + ' contagem(ns) pendente(s) cancelada(s).' : '')
+    : 'Todos os itens da ' + setor + ' já estavam zerados.' + (canc ? ' ' + canc + ' contagem(ns) pendente(s) cancelada(s).' : '');
 }
 function excluirItem(id, conta) {
   const ti = tabela('itens');
@@ -6241,7 +6269,7 @@ const ACOES_AUDIT = {
   compraSalvar: 'Controle de compras', compraImportar: 'Importou planilha do controle de compras',
   fornSalvar: 'Fornecedor', fornImportar: 'Importou planilha de fornecedores', fornDasCotacoes: 'Trouxe fornecedores das cotações',
   grAuto: 'Termo automático das reservas', grAutoAgora: 'Conferiu as reservas da administradora',
-  grReservar: 'Nova reserva do Espaço Gourmet', grAcao: 'Reserva do Espaço Gourmet', grAvisarTermo: 'Avisou quem falta assinar o termo', apagarListaSetor: 'Apagou a lista do estoque',
+  grReservar: 'Nova reserva do Espaço Gourmet', grAcao: 'Reserva do Espaço Gourmet', grAvisarTermo: 'Avisou quem falta assinar o termo', apagarListaSetor: 'Apagou a lista do estoque', zerarEstoqueSetor: 'Zerou o estoque',
   espReserva: 'Reserva de espaço', espEspaco: 'Espaço', espVistoria: 'Vistoria de espaço', espColar: 'Reserva colada do e-mail', espImportar: 'Importou PDF de reservas', espEmails: 'Leu e-mails de reserva',
   medMedidor: 'Medidor', medLeituras: 'Leitura de medidor', medContas: 'Conta de consumo', medImportar: 'Importou planilha de medições',
   miImportar: 'Importou medição individual (Exista)', miBlocos: 'Nomes dos blocos (medição individual)', miExcluir: 'Excluiu período da medição individual',
@@ -6585,7 +6613,8 @@ function contagemEnviar(r, conta) {
     if (pend) { erros.push(it.nome + ': já tem um ajuste aguardando aprovação (' + pend.numero + ').'); return; }
     if (arred(qtd) === arred(saldo)) { conf.push(movConferencia(it, qtd, conta, l.justificativa)); return; }
     // Limpeza (pedido de 07/12/2026): o que falta na contagem é o consumo → vira Saída na hora; o que sobra continua indo para aprovação
-    if (setorDe(it) === 'Limpeza' && qtd < saldo) { cons.push({ it, qtd, saldo, obs: texto(l.justificativa, 300) }); return; }
+    // 10/12/2026: na Limpeza o estoque é lançado à mão — o número digitado vira o saldo na hora (sobra = entrada, falta = saída), tudo no histórico
+    if (setorDe(it) === 'Limpeza') { cons.push({ it, qtd, saldo, obs: texto(l.justificativa, 300) }); return; }
     // Limpeza (pedido de 07/12/2026): só o ajuste, sem justificativa; continua indo para a aprovação da Administração
     const just = texto(l.justificativa, 300) || (setorDe(it) === 'Limpeza' ? 'Ajuste de estoque (Limpeza)' : '');
     if (!just) { erros.push(it.nome + ': explique a diferença (o sistema tem ' + fmt(saldo) + ', você contou ' + fmt(qtd) + ').'); return; }
@@ -6596,20 +6625,20 @@ function contagemEnviar(r, conta) {
     const atualIt = linhas(ti).find(y => y.id === x.it.id);
     gravar(ti, { qtd: arred(x.qtd), atualizadoEm: agora() }, atualIt._row);
     SALDO_OK[x.it.id] = true;
-    const q = arred(x.saldo - x.qtd);
-    return { id: novoId('M'), data: hoje(), tipo: TIPOS.saida, itemId: x.it.id, itemCodigo: x.it.codigo, itemNome: x.it.nome, qtd: q, unidade: x.it.unidade, delta: -q,
-      responsavel: conta.nome, destino: 'Consumo (apurado na contagem)', motivo: 'Contagem: o sistema tinha ' + fmt(x.saldo) + ', foram contados ' + fmt(x.qtd),
+    const d = arred(x.qtd - x.saldo), q = Math.abs(d);
+    return { id: novoId('M'), data: hoje(), tipo: d > 0 ? TIPOS.entrada : TIPOS.saida, itemId: x.it.id, itemCodigo: x.it.codigo, itemNome: x.it.nome, qtd: q, unidade: x.it.unidade, delta: d,
+      responsavel: conta.nome, destino: d > 0 ? '' : 'Retirada (lançada à mão)', motivo: 'Lançamento manual: o sistema tinha ' + fmt(x.saldo) + ', passou para ' + fmt(x.qtd),
       obs: x.obs, registradoPor: conta.nome, criadoEm: agora() };
   });
   gravarVarias(tc, sol);
   gravarVarias(tabela('movs'), conf.concat(movsCons));
-  movsCons.forEach(m => auditar(conta, 'Consumo apurado na contagem', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · saída de ' + fmt(m.qtd) + ' ' + m.unidade));
+  movsCons.forEach(m => auditar(conta, 'Lançamento manual do estoque (Limpeza)', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · ' + (m.delta > 0 ? 'entrada' : 'saída') + ' de ' + fmt(m.qtd) + ' ' + m.unidade));
   sol.forEach(c => auditarContagem(conta, 'Contagem enviada para aprovação', c));
   conf.forEach(m => auditar(conta, 'Conferência sem divergência', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · conferido ' + fmt(m.qtd) + ' ' + m.unidade));
   AUDIT_FEITO = true;
   const partes = [];
   if (sol.length) partes.push(sol.length === 1 ? 'ajuste ' + sol[0].numero + ' enviado para aprovação' : sol.length + ' ajustes enviados para aprovação');
-  if (movsCons.length) partes.push(movsCons.length === 1 ? 'saída (consumo) lançada em 1 item' : 'saída (consumo) lançada em ' + movsCons.length + ' itens');
+  if (movsCons.length) partes.push(movsCons.length === 1 ? 'estoque atualizado em 1 item' : 'estoque atualizado em ' + movsCons.length + ' itens');
   if (conf.length) partes.push(conf.length === 1 ? '1 item conferido sem diferença' : conf.length + ' itens conferidos sem diferença');
   return partes.join(' e ').replace(/^./, x => x.toUpperCase()) + '.';
 }
