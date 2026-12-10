@@ -494,14 +494,26 @@ document.addEventListener("click", e => {
 });
 
 // ---------- itens ----------
+// 10/12/2026: a zeragem do estoque (recomeço da contagem) não conta como retirada nem deixa o item "para repor":
+// até alguém lançar a quantidade, o item fica "A lançar"
+const movZeragem = m => /^Estoque zerado/.test(String(m.destino || "")) || /zerado pela Administração/.test(String(m.motivo || ""));
+let ZER_CACHE = {movs:null, n:-1, ids:new Set()};
+function idsALancar(){
+  if (ZER_CACHE.movs === S.movs && ZER_CACHE.n === S.movs.length) return ZER_CACHE.ids;
+  const ult = new Map();
+  S.movs.forEach(m => { if (m.estornado || m.tipo === "estorno") return; const a = ult.get(m.itemId), k = String(m.criadoEm || m.data || ""); if (!a || k >= a.k) ult.set(m.itemId, {k, m}); });
+  const ids = new Set(); ult.forEach((v, id) => { if (movZeragem(v.m)) ids.add(id); });
+  ZER_CACHE = {movs:S.movs, n:S.movs.length, ids}; return ids;
+}
 function statusItem(it){
   const q = Number(it.qtd)||0, m = Number(it.minimo)||0;
+  if (q === 0 && idsALancar().has(it.id)) return "lancar";
   if (q <= 0) return "zero";
   if (m > 0 && q <= m) return "baixo";   // chegou no mínimo: hora de repor
   return "ok";
 }
-const precisaRepor = i => statusItem(i)!=="ok";
-const stPill = s => s==="zero" ? `<span class="pill s-zero">Zerado</span>` : s==="baixo" ? `<span class="pill s-baixo">Repor</span>` : `<span class="pill s-ok">OK</span>`;
+const precisaRepor = i => { const s = statusItem(i); return s === "zero" || s === "baixo"; };
+const stPill = s => s==="lancar" ? `<span class="pill">A lançar</span>` : s==="zero" ? `<span class="pill s-zero">Zerado</span>` : s==="baixo" ? `<span class="pill s-baixo">Repor</span>` : `<span class="pill s-ok">OK</span>`;
 const itensArr = () => [...S.itens.values()].filter(doSetor).sort((a,b) => String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR"));
 function proxCodigo(){
   const pre = S.setor === "Limpeza" ? "LIM-" : "MAN-";
@@ -1449,7 +1461,7 @@ function renderPainel(){
   $("#k-emp-sub").textContent = atras ? `${atras} atrasado${atras===1?"":"s"}` : "nenhum atrasado";
   $("#k-emp-box").classList.toggle("warn", atras>0);
   const doMes = movsDoMes(mesDe());
-  const saidas = doMes.filter(m => (m.tipo==="saida"||m.tipo==="troca") && !m.estornado);
+  const saidas = doMes.filter(m => (m.tipo==="saida"||m.tipo==="troca") && !m.estornado && !movZeragem(m));
   $("#k-saidas").textContent = saidas.length;
   $("#k-saidas-sub").textContent = "retiradas e trocas em " + MESES[new Date().getMonth()];
   $("#b-itens").textContent = arr.length;
@@ -1468,12 +1480,12 @@ function renderPainel(){
   const be = $("#b-emp"); be.textContent = S.emprestimos.length; be.classList.toggle("alert", atras>0);
   renderPainelDem();
 
-  const ult = doMes.filter(m => m.obs !== "Importação de inventário").sort(ordMov).slice(0,10);
+  const ult = doMes.filter(m => m.obs !== "Importação de inventário" && !movZeragem(m)).sort(ordMov).slice(0,10);
   $("#p-ultimas").innerHTML = ult.length ? ult.map(m => `
     <div class="row"><div>${pill(m.tipo)}</div>
       <div><div class="t ${m.estornado?"struck":""}">${esc(m.itemNome)}</div><div class="d">${esc(descMov(m))}</div></div>
       <div class="r"><div class="num">${sinal(m)}${fNum(Math.abs(m.qtd))} ${esc(m.unidade||"")}</div><div class="d">${fData(m.data)}</div></div></div>`).join("")
-    : `<div class="empty">Nenhuma movimentação neste mês. Use a aba <button class="link" data-go2="registrar">Registrar</button> quando alguém retirar, comprar, trocar ou emprestar um item.</div>`;
+    : (S.setor === "Limpeza" ? `<div class="empty">Nenhuma movimentação neste mês. Lance as quantidades na <button class="link" data-go2="contagem">Contagem de estoque</button>.</div>` : `<div class="empty">Nenhuma movimentação neste mês. Use a aba <button class="link" data-go2="registrar">Registrar</button> quando alguém retirar, comprar, trocar ou emprestar um item.</div>`);
 
   const comp = [...baixos].sort((a,b) => ((a.qtd||0)-(a.minimo||0)) - ((b.qtd||0)-(b.minimo||0))).slice(0,8);
   $("#p-comprar").innerHTML = comp.length ? comp.map(i => `
@@ -1510,7 +1522,7 @@ const descPer = () => S.iPer.modo === "dia" ? fData(S.iPer.dia) : nomeMes(S.iPer
 function resumoPeriodo(){
   const por = {};
   S.movs.forEach(m => {
-    if (m.estornado || m.tipo === "estorno" || !naData(m.data)) return;
+    if (m.estornado || m.tipo === "estorno" || !naData(m.data) || movZeragem(m)) return;
     const r = por[m.itemId] = por[m.itemId] || {ent:0, sai:0, emp:0, dev:0, aj:0, n:0};
     const q = Number(m.qtd) || 0; r.n++;
     if (m.tipo === "entrada") r.ent += q;
@@ -1551,7 +1563,7 @@ function renderItens(){
   const list = all.filter(i => {
     if (cat && i.categoria!==cat) return false;
     const st = statusItem(i);
-    if (S.iStatus==="baixo" && st==="ok") return false;
+    if (S.iStatus==="baixo" && st!=="zero" && st!=="baixo") return false;
     if (S.iStatus==="zero" && st!=="zero") return false;
     if (q && !norm([i.nome,i.codigo,i.local,i.categoria].join(" ")).includes(q)) return false;
     if (pt === "cad" && !naData(i.criadoEm)) return false;
@@ -2053,7 +2065,7 @@ function renderDash(){
   if (!R) { $("#d-resumo").textContent = "Carregando os dados do período…"; return; }
   const diasPer = Math.round((new Date(R.ate) - new Date(R.de)) / 864e5) + 1;
   $("#d-resumo").textContent = `De ${fData(R.de)} a ${fData(R.ate)} · ${diasPer} dia${diasPer===1?"":"s"}`;
-  const movs = R.movs.filter(m => !m.estornado && m.tipo !== "estorno");
+  const movs = R.movs.filter(m => !m.estornado && m.tipo !== "estorno" && !movZeragem(m));
   const itens = R.itens, porId = new Map(itens.map(i => [i.id, i]));
   const ret = movs.filter(m => m.tipo==="saida" || m.tipo==="troca");
   const ent = movs.filter(m => m.tipo==="entrada");
@@ -6382,7 +6394,7 @@ if ($("#t-indicadores")) {
 function renderCategorias(){
   const box = $("#cat-cards"); if (!box || $("#t-categorias").hidden) return;
   const itens = [...S.itens.values()].filter(doSetor), por = {};
-  itens.forEach(i => { const c = String(i.categoria || "").trim() || "Sem categoria"; const x = por[c] = por[c] || {n:0, repor:0, zero:0}; x.n++; const st = statusItem(i); if (st !== "ok") x.repor++; if (st === "zero") x.zero++; });
+  itens.forEach(i => { const c = String(i.categoria || "").trim() || "Sem categoria"; const x = por[c] = por[c] || {n:0, repor:0, zero:0}; x.n++; const st = statusItem(i); if (st === "zero" || st === "baixo") x.repor++; if (st === "zero") x.zero++; });
   const cats = Object.entries(por).sort((a, b) => a[0] === "Sem categoria" ? 1 : b[0] === "Sem categoria" ? -1 : a[0].localeCompare(b[0], "pt-BR"));
   $("#cat-resumo").textContent = `${cats.length} categoria${cats.length === 1 ? "" : "s"} · ${itens.length} materia${itens.length === 1 ? "l" : "is"} no estoque ${S.setor === "Limpeza" ? "da Limpeza" : "da Manutenção"}`;
   box.innerHTML = cats.length ? cats.map(([c, x]) => `<button type="button" class="cat-card" data-cat="${esc(c)}"><b>${esc(c)}</b><span class="cat-n num">${x.n}</span><small>materia${x.n === 1 ? "l" : "is"}</small>
