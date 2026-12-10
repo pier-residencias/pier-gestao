@@ -10122,7 +10122,9 @@ const INV_CT = {q:"", local:"", cat:"", val:new Map(), msg:"", enviando:false, f
 const INV_AP = {sel:new Set(), filtro:"Aprovada", aberto:null, enviando:false, ultimos:[]};
 // "minha" vem do servidor, que compara o identificador fixo da conta (não o nome)
 const invCtEhMinha = c => c.minha !== undefined ? !!c.minha : c.contadoPor === S.usuario;
-const invCtMinhas = () => (S.contagens||[]).filter(invCtEhMinha);
+// cada setor vê só as contagens dele (10/12/2026)
+const setorCont = c => c.setor || (S.itens.get(c.itemId) ? setorDe(S.itens.get(c.itemId)) : "Manutenção");
+const invCtMinhas = () => (S.contagens||[]).filter(c => invCtEhMinha(c) && setorCont(c) === S.setor);
 const invApDecidiveis = () => (S.contagens||[]).filter(c => c.status === "Pendente" && !c.etapa && !invCtEhMinha(c));
 // contagens devolvidas para reconferir que ainda não tiveram uma contagem nova do mesmo item
 function invCtParaRecontar(){
