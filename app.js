@@ -36,7 +36,10 @@ const S = {
   setores:["Manutenção"], setor:"Manutenção", empTodos:[], locais:{}, pend:null, adm:false, gua:false
 };
 const setorDe = x => (x && x.setor) || "Manutenção";
-const SETORES_PERM = [["Manutenção","setor_manutencao"],["Limpeza","setor_limpeza"]];
+const SETORES_PERM = [["Manutenção","setor_manutencao"],["Limpeza","setor_limpeza"],["Escritório","setor_escritorio"]];
+// setores com o estoque lançado à mão; o Escritório só aparece no menu da Administração (10/12/2026)
+const SETORES_MANUAIS = ["Limpeza","Escritório"], ESC_ABAS = ["itens","contagem","categorias","historico"];
+const setorManual = () => SETORES_MANUAIS.includes(S.setor);
 const setoresDasPerms = p => { const l = SETORES_PERM.filter(x => p && p[x[1]]).map(x => x[0]); return l.length ? l : ["Manutenção"]; };
 const doSetor = x => setorDe(x) === S.setor;
 const can = p => p === "__perfil_administracao" ? S.perfil === "Administração" : !!(S.perms && S.perms[p]);
@@ -421,6 +424,7 @@ function setTab(t){
   if (S.token && t !== S.tab && t === "indicadores") registrarTela("dashboard", "Indicadores de manutenção");
   if (t !== "indicadores" && document.body.classList.contains("ind-apres")) indApresentacao(false);
   S.tab = t;
+  if (S.adm && !S.gua && ESC_ABAS.includes(t)) usarEscritorio();
   if (t === "correspondencias" && typeof carregarCorrespondencias === "function") carregarCorrespondencias();
   $$("nav.tabs [role=tablist] > button[data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab===t ? "true":"false"));
   if (TEM_ADM) {
@@ -516,7 +520,7 @@ const precisaRepor = i => { const s = statusItem(i); return s === "zero" || s ==
 const stPill = s => s==="lancar" ? `<span class="pill">A lançar</span>` : s==="zero" ? `<span class="pill s-zero">Zerado</span>` : s==="baixo" ? `<span class="pill s-baixo">Repor</span>` : `<span class="pill s-ok">OK</span>`;
 const itensArr = () => [...S.itens.values()].filter(doSetor).sort((a,b) => String(a.nome||"").localeCompare(String(b.nome||""),"pt-BR"));
 function proxCodigo(){
-  const pre = S.setor === "Limpeza" ? "LIM-" : "MAN-";
+  const pre = S.setor === "Limpeza" ? "LIM-" : S.setor === "Escritório" ? "ESC-" : "MAN-";
   let max = 0;
   for (const it of S.itens.values()) {
     const c = String(it.codigo||"");
@@ -526,10 +530,11 @@ function proxCodigo(){
   return pre + String(max+1).padStart(pre === "MAN-" ? 4 : 3, "0");
 }
 // seletor de setor (Manutenção | Limpeza): aparece para quem vê mais de um
-function modosDisponiveis(){ return S.setores.filter(x => setoresReais().includes(x)).concat(TEM_ADM && podeAdm() ? ["Administração"] : [], podeGua() ? ["Guaritas"] : []); }
+function modosDisponiveis(){ return S.setores.filter(x => x !== "Escritório" && setoresReais().includes(x)).concat(TEM_ADM && podeAdm() ? ["Administração"] : [], podeGua() ? ["Guaritas"] : []); }
 // ícones e descrições dos setores no seletor do cabeçalho
 const SETOR_INFO = {
   "Manutenção": {cls:"man", desc:"Estoque, OS e demandas", ico:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.6 17.4a1.9 1.9 0 0 0 2.7 2.7l5.7-5.7a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.3-.3-2.4z"/>'},
+  "Escritório": {cls:"adm", desc:"Material de escritório", ico:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>'},
   "Limpeza": {cls:"lim", desc:"Materiais de limpeza", ico:'<path d="M12 3.5c3 3.6 5.5 6.7 5.5 9.7a5.5 5.5 0 0 1-11 0c0-3 2.5-6.1 5.5-9.7z"/>'},
   "Guaritas": {cls:"gua", desc:"Visitantes e prestadores", ico:'<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>'},
   "Administração": {cls:"adm", desc:"Pendências, equipe e acessos", ico:'<rect x="3.5" y="7" width="17" height="12.5" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12.5h17"/>'}
@@ -1280,6 +1285,8 @@ const MENU = [
   {g:"Manutenção e rotinas", ico:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.6 17.4a1.9 1.9 0 0 0 2.7 2.7l5.7-5.7a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.3-.3-2.4z"/>', itens:[
     {t:"indicadores", rot:"Indicadores"}, {t:"os", acao:"osnova", perm:"os_abrir", rot:"Abrir OS"}, {t:"demandas", acao:"preventiva", perm:"dem_delegar", rot:"Manutenção preventiva"}, {t:"rondas", rot:"Ronda", b:"b-ronda"}, {t:"prestadores", rot:"Prestadores de serviço", b:"b-prest"},
     {t:"os", rot:"Ordens de serviço (OS)", b:"b-os"}]}, // "Demandas" saiu do menu (02/11/2026); a Manutenção preventiva continua abrindo a tela
+  {g:"Estoque de escritório", soAdm:true, ico:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>', itens:[
+    {t:"itens", rot:"Materiais", perm:"setor_escritorio"}, {t:"contagem", rot:"Contagem de estoque", perm:"setor_escritorio"}, {t:"categorias", rot:"Categorias", perm:"setor_escritorio"}, {t:"historico", rot:"Histórico", perm:"setor_escritorio"}]},
   {g:"Compras e pendências", ico:'<path d="M8 5h11M8 12h11M8 19h11M4 5h.01M4 12h.01M4 19h.01"/>', itens:[
     {t:"pendencias", rot:"Controle de pendências", b:"b-adm"}, {t:"pendencias", acao:"nova", rot:"Incluir pendência"}, {t:"compras", rot:"Controle de compras"}, {t:"cotacoes", rot:"Cotações"}, {t:"fornecedores", rot:"Fornecedores"}]},
   {g:"Guaritas", ico:'<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/>', itens:[
@@ -1305,7 +1312,7 @@ const menuLogado = () => !!S.token && !!$("#login") && $("#login").hidden;
 // As telas continuam existindo (os cards do Início ainda levam a elas); só saem da barra de menu.
 const MENU_SO_ADM = ["Compras e pendências", "Unidades", "Central de medições", "Pessoas e acessos", "Gestão"];
 const MENU_TOPO_ADM = ["inicio", "painel", "pdpainel", "gourmet"];
-const menuNoModo = m => !(S.adm && modo() === "Administração") || (m.itens ? MENU_SO_ADM.includes(m.g) : MENU_TOPO_ADM.includes(m.t));
+const menuNoModo = m => m.soAdm ? (S.adm && modo() === "Administração") : !(S.adm && modo() === "Administração") || (m.itens ? MENU_SO_ADM.includes(m.g) : MENU_TOPO_ADM.includes(m.t));
 const itemPode = it => (TEM_ADM || !ABAS_ADM.includes(it.t)) && podeAba(it.t) && !!$("#t-" + it.t) && (!it.perm || can(it.perm));
 function renderMenu(){
   const side = $("#side"); if (!side) return;
@@ -1413,6 +1420,14 @@ function mudarModo(x){
   try { localStorage.setItem("estoque-entrada", x); } catch(e){}
   aplicarPermissoes(); renderSetorSel();
   setTab(podeAba(S.tab) ? S.tab : primeiraAba()); renderMenu();
+}
+// Administração → Estoque de escritório: as telas do estoque passam a mostrar o setor Escritório (sem trocar o modo)
+function usarEscritorio(){
+  if (S.setor === "Escritório" || !S.setores.includes("Escritório")) return;
+  S.setor = "Escritório";
+  S.emprestimos = (S.empTodos || []).filter(doSetor);
+  S.picked = null; S.iStatus = ""; syncChips("#i-status","s",S.iStatus); $("#i-cat").value = "";
+  renderSugestoes(); // setTab desenha o resto
 }
 function mudarSetor(x){
   if (x === S.setor || !S.setores.includes(x)) return;
@@ -1625,12 +1640,12 @@ async function enviar(btn, msgEl, acao, extra, aoConcluir){
 function abrirItem(id, depois){
   const it = id ? S.itens.get(id) : null;
   const novo = !it, edit = novo ? can("itens_cadastrar") : can("itens_editar");
-  const limpeza = (it ? setorDe(it) : S.setor) === "Limpeza";
-  const v = it || {codigo:proxCodigo(), nome:"", categoria:"", tipoItem:limpeza ? "Produto químico" : "Consumível", unidade:"un", local:"", qtd:"", minimo:"", obs:"", setor:S.setor};
+  const setorIt = it ? setorDe(it) : S.setor, limpeza = setorIt === "Limpeza", escr = setorIt === "Escritório";
+  const v = it || {codigo:proxCodigo(), nome:"", categoria:"", tipoItem:limpeza ? "Produto químico" : escr ? "Papelaria" : "Consumível", unidade:"un", local:"", qtd:"", minimo:"", obs:"", setor:S.setor};
   const ro = edit ? "" : "disabled";
   const unidades = ["un","pç","par","m","m²","kg","g","L","ml","cx","pct","rolo","galão","bombona","fardo","lata","jogo"];
   if (v.unidade && !unidades.includes(v.unidade)) unidades.push(v.unidade);
-  const tipos = limpeza ? ["Produto químico","Descartável","Utensílio","EPI","Consumível"] : ["Consumível","Ferramenta","Peça de reposição","Equipamento","EPI"];
+  const tipos = limpeza ? ["Produto químico","Descartável","Utensílio","EPI","Consumível"] : escr ? ["Papelaria","Escrita","Impressão","Arquivo","Informática","Copa","Consumível"] : ["Consumível","Ferramenta","Peça de reposição","Equipamento","EPI"];
   if (v.tipoItem && !tipos.includes(v.tipoItem)) tipos.push(v.tipoItem);
   const numTxt = x => x===""||x==null ? "" : esc(String(x).replace(".",","));
   $("#modal-box").innerHTML = `
@@ -1977,7 +1992,7 @@ function aplicarPermissoes(){
   $("#i-importar").hidden = !can("itens_editar");
   $("#i-exportar").hidden = !can("exportar");
   $("#i-apagar").hidden = !(S.perfil === "Administração" && S.setor === "Limpeza");
-  $("#i-zerar").hidden = $("#i-apagar").hidden;
+  $("#i-zerar").hidden = !(S.perfil === "Administração" && setorManual());
   $("#o-nova").hidden = !can("os_abrir");
   $("#dm-nova").hidden = !can("dem_delegar");
   $("#pv-box").hidden = !can("dem_delegar");
@@ -4140,7 +4155,7 @@ function exportarEstoque(){
   if (!itens.length) { toast("Não há itens no estoque deste setor.", true); return; }
   try {
     const X = xlsxMini(), cab = {b:true, cor:"FFFFFFFF", fill:"FF1F4E79", wrap:false}, tit = {b:true, wrap:false}, num = {h:"right"};
-    X.cel(1, 1, `Estoque ${S.setor === "Limpeza" ? "da Limpeza" : "da Manutenção"} — ${fData(hoje())}`, tit);
+    X.cel(1, 1, `Estoque ${S.setor === "Limpeza" ? "da Limpeza" : S.setor === "Escritório" ? "do Escritório" : "da Manutenção"} — ${fData(hoje())}`, tit);
     ["Código","Item","Categoria","Tipo","Unidade","Saldo atual","Estoque mínimo","Localização","Observações"].forEach((c, j) => X.cel(3, j + 1, c, cab));
     itens.forEach((it, k) => [it.codigo, it.nome, it.categoria, it.tipoItem, it.unidade, Number(it.qtd) || 0, it.minimo === "" || it.minimo == null ? "" : Number(it.minimo), it.local, it.obs]
       .forEach((v, j) => X.cel(k + 4, j + 1, v ?? "", j === 5 || j === 6 ? num : {})));
@@ -4152,9 +4167,9 @@ function exportarEstoque(){
 $("#i-exportar").addEventListener("click", exportarEstoque);
 // Administração: zera o saldo de todos os itens da Limpeza (os itens ficam; o histórico guarda os saldos antigos) — 10/12/2026
 function zerarEstoqueLimpeza(){
-  if (S.perfil !== "Administração" || S.setor !== "Limpeza") return;
+  if (S.perfil !== "Administração" || !setorManual()) return;
   const l = itensArr(), n = l.filter(i => Number(i.qtd) !== 0).length;
-  $("#modal-box").innerHTML = `<h3>Zerar o estoque da Limpeza</h3>
+  $("#modal-box").innerHTML = `<h3>Zerar o estoque ${S.setor === "Escritório" ? "do Escritório" : "da Limpeza"}</h3>
     <p>${n ? `<b>${n} ite${n === 1 ? "m está" : "ns estão"}</b> com saldo e vão ficar em <b>0</b>.` : "Todos os itens já estão em 0."} Os ${l.length} itens continuam na lista, prontos para você lançar as quantidades à mão na <b>Contagem de estoque</b>.</p>
     <ul class="hint" style="margin:6px 0 10px 18px"><li>Cada zeragem fica no Histórico (com o saldo que existia).</li><li>Contagens pendentes da Limpeza são canceladas.</li></ul>
     <p><button class="btn" type="button" id="zr-exp">Baixar a planilha antes (recomendado)</button></p>
@@ -4162,7 +4177,7 @@ function zerarEstoqueLimpeza(){
     <div class="actions"><button class="btn danger" type="button" id="zr-ok" disabled>Zerar estoque</button><button class="btn" type="button" id="zr-x">Cancelar</button><span class="hint" id="zr-msg"></span></div>`;
   $("#modal").hidden = false; $("#zr-x").onclick = fecharModal; $("#zr-exp").onclick = exportarEstoque; $("#zr-conf").focus();
   $("#zr-conf").oninput = () => { $("#zr-ok").disabled = $("#zr-conf").value.trim().toUpperCase() !== "ZERAR"; };
-  $("#zr-ok").onclick = () => enviar($("#zr-ok"), $("#zr-msg"), "zerarEstoqueSetor", {setor:"Limpeza", confirma:$("#zr-conf").value.trim()}, r => { INV_CT.val.clear(); $("#zr-msg").className = "hint"; $("#zr-msg").textContent = r.msg || ""; $("#zr-ok").hidden = true; $("#zr-x").textContent = "Fechar"; });
+  $("#zr-ok").onclick = () => enviar($("#zr-ok"), $("#zr-msg"), "zerarEstoqueSetor", {setor:S.setor, confirma:$("#zr-conf").value.trim()}, r => { INV_CT.val.clear(); $("#zr-msg").className = "hint"; $("#zr-msg").textContent = r.msg || ""; $("#zr-ok").hidden = true; $("#zr-x").textContent = "Fechar"; });
 }
 $("#i-zerar").addEventListener("click", zerarEstoqueLimpeza);
 // Administração: apaga toda a lista do estoque da Limpeza (com cópia de segurança no Drive)
@@ -10138,7 +10153,7 @@ function renderContagem(){
   sc.innerHTML = `<option value="">Todas as categorias</option>` + cats.map(l => `<option ${l===INV_CT.cat?"selected":""}>${esc(l)}</option>`).join("");
   if (document.activeElement !== $("#invct-busca")) $("#invct-busca").value = INV_CT.q;
   $("#t-contagem").classList.toggle("invct-sem-just", invSemJust());
-  $("#invct-zerar").hidden = !(S.perfil === "Administração" && S.setor === "Limpeza");
+  $("#invct-zerar").hidden = !(S.perfil === "Administração" && setorManual());
   $("#invct-enviar").textContent = invSemJust() ? "Atualizar estoque" : "Enviar contagem";
   // avisos do topo
   const rec = invCtParaRecontar();
@@ -10185,7 +10200,7 @@ function invCtExcluir(id){
   $("#ctx-ok").onclick = () => { INV_CT.val.delete(id); enviar($("#ctx-ok"), $("#ctx-msg"), zerado ? "excluirItem" : "itemForaLista", zerado ? {id} : {id, fora:true}, fecharModal); };
 }
 function invCtNum(v){ const t = String(v==null?"":v).trim(); if (t === "") return NaN; return pQtd(t); }
-const invSemJust = () => S.setor === "Limpeza"; // Limpeza: só o ajuste, sem justificativa (07/12/2026)
+const invSemJust = () => setorManual(); // Limpeza: só o ajuste, sem justificativa (07/12/2026)
 function invCtPrecisaJust(i, v){ const q = invCtNum(v.qtd); return Number.isFinite(q) && q >= 0 && q !== Number(i.qtd); }
 function invCtResultado(i, v, mudou){
   if (mudou) return `<span class="invct-dif falta" title="O saldo mudou enquanto você contava">Saldo mudou: confira de novo</span>`;

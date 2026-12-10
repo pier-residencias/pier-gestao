@@ -376,7 +376,9 @@ const ABAS = {
 };
 
 // setores do estoque: cada item pertence a um; o perfil define quais cada pessoa vê
-const SETORES = [['Manutenção', 'setor_manutencao', 'MAN-'], ['Limpeza', 'setor_limpeza', 'LIM-']];
+const SETORES = [['Manutenção', 'setor_manutencao', 'MAN-'], ['Limpeza', 'setor_limpeza', 'LIM-'], ['Escritório', 'setor_escritorio', 'ESC-']];
+// setores com o estoque lançado à mão (o número digitado na contagem vira o saldo na hora)
+const SETORES_MANUAIS = ['Limpeza', 'Escritório'];
 // setor da OS: Manutenção (inclui jardinagem) ou Limpeza; OS antiga, sem setor, é da Manutenção
 function osSetor(o) { return texto(o && o.setor) === 'Limpeza' ? 'Limpeza' : 'Manutenção'; }
 function osExigirSetor(o, conta) {
@@ -446,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-10 Pier Gestão 2.0 — Limpeza: estoque lançado à mão e botão Zerar estoque';
+const VERSAO = '2026-12-10 Pier Gestão 2.0 — Administração: estoque de material de escritório';
 
 function doGet() {
   TABS = {};
@@ -884,7 +886,7 @@ function apagarListaSetor(r, conta) {
 function zerarEstoqueSetor(r, conta) {
   if (conta.perfil !== PERFIL_TOTAL) { const e = falha('Só a Administração pode zerar o estoque.'); e.negado = true; throw e; }
   const setor = setorDe({ setor: texto(r.setor, 40) });
-  if (setor !== 'Limpeza') throw falha('Só o estoque da Limpeza pode ser zerado por aqui.');
+  if (SETORES_MANUAIS.indexOf(setor) < 0) throw falha('Só o estoque da Limpeza ou do Escritório pode ser zerado por aqui.');
   if (String(r.confirma || '').trim().toUpperCase() !== 'ZERAR') throw falha('Digite ZERAR para confirmar.');
   const ti = tabela('itens'), its = linhas(ti).filter(x => setorDe(x) === setor);
   const ids = {}; its.forEach(x => { ids[x.id] = true; });
@@ -1179,6 +1181,7 @@ const PERMISSOES = [
   ['dashboard', 'Ver dashboard', 'Ver o dashboard da administração', 'Consulta'],
   ['setor_manutencao', 'Setor Manutenção', 'Ver e movimentar os itens da manutenção', 'Setores do estoque'],
   ['setor_limpeza', 'Setor Limpeza', 'Ver e movimentar os materiais de limpeza', 'Setores do estoque'],
+  ['setor_escritorio', 'Setor Escritório', 'Ver e lançar o material de escritório (menu Administração)', 'Setores do estoque'],
   ['registrar_saida', 'Saída', 'Registrar saídas', 'Movimentações'],
   ['registrar_entrada', 'Entrada', 'Registrar entradas e compras', 'Movimentações'],
   ['registrar_troca', 'Troca', 'Registrar trocas de peças', 'Movimentações'],
@@ -4238,7 +4241,15 @@ function importarContagem(r, conta) {
   const tc = tabela('cont'), conts = linhas(tc), ult = ultimasMovs(movsAtuais), numeroCT = proximoNumeroContagem(conts);
   const bloqItens = itensBloqueados();
   const lote = 'L' + Date.now().toString(36).toUpperCase();
-  const usados = {}, usadosIdx = {}, novos = [], mantidas = {}, pedidos = [], conferencias = [], bloqueados = [];
+  const usados = {}, usadosIdx = {}, novos = [], mantidas = {}, pedidos = [], conferencias = [], bloqueados = [], diretos = [];
+  // setores lançados à mão (Limpeza, Escritório): a quantidade da planilha vira o saldo na hora, com entrada/saída no histórico
+  const manual = SETORES_MANUAIS.indexOf(setor) >= 0;
+  const direto = (row, itx, qtd) => {
+    const d = arred(qtd - itx.qtd), q = Math.abs(d);
+    row[I.qtd] = arred(qtd); SALDO_OK[itx.id] = true;
+    diretos.push({ id: novoId('M'), data: hoje(), tipo: d > 0 ? TIPOS.entrada : TIPOS.saida, itemId: itx.id, itemCodigo: itx.codigo, itemNome: itx.nome, qtd: q, unidade: itx.unidade, delta: d,
+      responsavel: conta.nome, destino: d > 0 ? '' : 'Retirada (lançada à mão)', motivo: 'Importação da planilha: o sistema tinha ' + fmt(itx.qtd) + ', passou para ' + fmt(qtd), obs: '', registradoPor: conta.nome, criadoEm: agora() });
+  };
   let criados = 0, atualizadosCad = 0, removidos = 0, histNaFila = 0, porNomeAchados = 0;
   const ag = agora();
 
@@ -4281,6 +4292,7 @@ function importarContagem(r, conta) {
       if (pend) { bloqueados.push(itx.nome + ' (' + pend.numero + ')'); return; }
       const hn = histNovo(k, itx.id);
       if (arred(qtd) === arred(itx.qtd) && !hn.length) { conferencias.push(movConferencia(itx, qtd, conta, 'Importação de inventário: ' + motivo)); return; }
+      if (manual && !hn.length) { direto(row, itx, qtd); return; }
       histNaFila += hn.length;
       pedidos.push(novaSolicitacao(itx, qtd, motivo, conta, { numero: numeroCT, lote, origem: 'Importação', ultimaMov: ult[itx.id] || '', extra: hn.length ? { hist: hn } : null }));
     } else {
@@ -4297,6 +4309,7 @@ function importarContagem(r, conta) {
       const itx = { id, codigo, nome, unidade: row[I.unidade], qtd: 0, setor };
       const hn = histNovo(k, id);
       if (qtd === 0 && !hn.length) return;
+      if (manual && !hn.length) { direto(row, itx, qtd); return; }
       histNaFila += hn.length;
       pedidos.push(novaSolicitacao(itx, qtd, motivo + ' (item novo)', conta, { numero: numeroCT, lote, origem: 'Importação · item novo', ultimaMov: '', extra: { novo: true, hist: hn, dataAjuste } }));
     }
@@ -4349,7 +4362,7 @@ function importarContagem(r, conta) {
   if (FALHA_SIMULADA === 'import_apos_itens') throw new Error('Falha simulada depois de gravar os itens');
   gravarVarias(tc, pedidos);
   if (FALHA_SIMULADA === 'import_apos_pedidos') throw new Error('Falha simulada depois das solicitações');
-  gravarVarias(tabela('movs'), conferencias);
+  gravarVarias(tabela('movs'), conferencias.concat(diretos));
   pedidos.forEach(c => auditarContagem(conta, 'Contagem enviada para aprovação', c, 'importação de inventário, lote ' + lote));
   props.setProperty('IMPORT_' + digesto, JSON.stringify({ lote, em: agora(), porNome: conta.nome, setor }));
   props.deleteProperty('IMPORT_ANDAMENTO');
@@ -4359,8 +4372,9 @@ function importarContagem(r, conta) {
 
   const partes = [];
   if (pedidos.length) partes.push(pedidos.length + (pedidos.length === 1 ? ' ajuste enviado' : ' ajustes enviados') + ' para a aprovação da Administração');
+  if (diretos.length) partes.push('estoque lançado em ' + diretos.length + ' ite' + (diretos.length === 1 ? 'm' : 'ns'));
   if (conferencias.length) partes.push(conferencias.length + ' conferido' + (conferencias.length === 1 ? '' : 's') + ' sem diferença');
-  if (criados) partes.push(criados + ' ite' + (criados === 1 ? 'm novo cadastrado' : 'ns novos cadastrados') + ' com estoque 0');
+  if (criados) partes.push(criados + ' ite' + (criados === 1 ? 'm novo cadastrado' : 'ns novos cadastrados') + (manual ? '' : ' com estoque 0'));
   if (porNomeAchados) partes.push(porNomeAchados + ' reconhecido' + (porNomeAchados === 1 ? '' : 's') + ' pelo nome (linha sem código)');
   if (removidos) partes.push(removidos + ' saíram do cadastro (já estavam zerados)');
   if (histNaFila) partes.push(histNaFila + ' lançamentos do histórico da planilha aguardando a aprovação');
@@ -4369,7 +4383,7 @@ function importarContagem(r, conta) {
   if (histAmbiguo) partes.push(histAmbiguo + ' linhas do histórico com nome de item repetido na planilha (não lançadas)');
   if (histDataRuim) partes.push(histDataRuim + ' linhas do histórico sem data válida ou com data futura (não lançadas)');
   if (bloqueados.length) partes.push(bloqueados.length + ' com ajuste pendente ou bloqueados, não enviados de novo: ' + bloqueados.slice(0, 5).join(', '));
-  return 'Inventário de ' + setor + ': ' + (partes.join('; ') || 'nada mudou') + '. Nenhum saldo foi alterado. Cópia da lista anterior na aba oculta "' + nomeCopia + '".';
+  return 'Inventário de ' + setor + ': ' + (partes.join('; ') || 'nada mudou') + '.' + (diretos.length ? '' : ' Nenhum saldo foi alterado.') + ' Cópia da lista anterior na aba oculta "' + nomeCopia + '".';
 }
 
 // data de lançamento antigo: só aceita dia que existe no calendário, de 2000 até hoje
@@ -6526,7 +6540,7 @@ var FALHA_SIMULADA = '';   // usado só pelos testes: 'apos_marca', 'apos_histor
 var FALHA_ITEM = '';       // testes: limita a falha simulada da aprovação a um item
 var AUDIT_FEITO = false;   // a ação já gravou a própria auditoria detalhada
 
-function podeContar(conta) { const p = conta && conta.perms || {}; return !!conta && (conta.perfil === PERFIL_TOTAL || (conta.perfil !== 'Limpeza' && p.contagem_registrar && p.setor_manutencao)); }
+function podeContar(conta) { const p = conta && conta.perms || {}; return !!conta && (conta.perfil === PERFIL_TOTAL || (conta.perfil !== 'Limpeza' && p.contagem_registrar && (p.setor_manutencao || p.setor_escritorio))); }
 function exigirContagem(conta) {
   if (!podeContar(conta)) { const e = falha('Seu perfil não tem permissão para registrar contagens.'); e.negado = true; throw e; }
 }
@@ -6614,7 +6628,7 @@ function contagemEnviar(r, conta) {
     if (arred(qtd) === arred(saldo)) { conf.push(movConferencia(it, qtd, conta, l.justificativa)); return; }
     // Limpeza (pedido de 07/12/2026): o que falta na contagem é o consumo → vira Saída na hora; o que sobra continua indo para aprovação
     // 10/12/2026: na Limpeza o estoque é lançado à mão — o número digitado vira o saldo na hora (sobra = entrada, falta = saída), tudo no histórico
-    if (setorDe(it) === 'Limpeza') { cons.push({ it, qtd, saldo, obs: texto(l.justificativa, 300) }); return; }
+    if (SETORES_MANUAIS.indexOf(setorDe(it)) >= 0) { cons.push({ it, qtd, saldo, obs: texto(l.justificativa, 300) }); return; }
     // Limpeza (pedido de 07/12/2026): só o ajuste, sem justificativa; continua indo para a aprovação da Administração
     const just = texto(l.justificativa, 300) || (setorDe(it) === 'Limpeza' ? 'Ajuste de estoque (Limpeza)' : '');
     if (!just) { erros.push(it.nome + ': explique a diferença (o sistema tem ' + fmt(saldo) + ', você contou ' + fmt(qtd) + ').'); return; }
@@ -6632,7 +6646,7 @@ function contagemEnviar(r, conta) {
   });
   gravarVarias(tc, sol);
   gravarVarias(tabela('movs'), conf.concat(movsCons));
-  movsCons.forEach(m => auditar(conta, 'Lançamento manual do estoque (Limpeza)', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · ' + (m.delta > 0 ? 'entrada' : 'saída') + ' de ' + fmt(m.qtd) + ' ' + m.unidade));
+  movsCons.forEach(m => auditar(conta, 'Lançamento manual do estoque', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · ' + (m.delta > 0 ? 'entrada' : 'saída') + ' de ' + fmt(m.qtd) + ' ' + m.unidade));
   sol.forEach(c => auditarContagem(conta, 'Contagem enviada para aprovação', c));
   conf.forEach(m => auditar(conta, 'Conferência sem divergência', m.itemCodigo + ' ' + m.itemNome + ' (' + m.itemId + ') · conferido ' + fmt(m.qtd) + ' ' + m.unidade));
   AUDIT_FEITO = true;
