@@ -118,7 +118,7 @@ html.pier-iniciando body>main,html.pier-iniciando body>header,html.pier-iniciand
 
 <main class="wrap">
   <section id="t-contagem" hidden>
-    <div class="sec-head"><h2 class="sec">Contagem de estoque<span class="setor-nome"></span></h2><span class="muted invct-intro-padrao">Conte o que está guardado e digite a quantidade. Se for igual ao sistema, fica registrado como conferido. Se for diferente, explique o motivo: a Administração aprova antes de o estoque mudar.</span><span class="muted invct-intro-limp">Conte o que está guardado e digite a quantidade. Igual ao sistema: fica conferido. <b>Faltou: a diferença vira saída (consumo) na hora.</b> Sobrou: vai para a Administração aprovar. As compras que chegam entram por <button type="button" class="link" id="invct-entrada">+ Registrar entrada</button>.</span></div>
+    <div class="sec-head"><h2 class="sec">Contagem de estoque<span class="setor-nome"></span></h2><span class="muted invct-intro-padrao">Conte o que está guardado e digite a quantidade. Se for igual ao sistema, fica registrado como conferido. Se for diferente, explique o motivo: a Administração aprova antes de o estoque mudar.</span><span class="muted invct-intro-limp">Digite a quantidade que existe hoje em cada produto e clique em <b>Atualizar estoque</b>. O número digitado vira o estoque na hora: chegou produto, digite o total novo; houve retirada, digite o que sobrou. Tudo fica no Histórico. <button type="button" class="link" id="invct-zerar" hidden>Zerar todo o estoque</button></span></div>
     <div id="invct-avisos"></div>
     <div class="toolbar">
       <input class="input" id="invct-busca" placeholder="Buscar item, código ou local" type="search">
@@ -617,6 +617,7 @@ html.pier-iniciando body>main,html.pier-iniciando body>header,html.pier-iniciand
       </div>
       <button class="btn" id="i-exportar" hidden>Exportar planilha</button>
       <button class="btn" id="i-importar" hidden>Importar planilha</button>
+      <button class="btn" id="i-zerar" hidden>Zerar estoque</button>
       <button class="btn danger" id="i-apagar" hidden>Excluir toda a lista</button>
       <button class="btn primary" id="i-novo">Novo item</button>
     </div>
@@ -863,7 +864,7 @@ html.pier-iniciando body>main,html.pier-iniciando body>header,html.pier-iniciand
 <script src="nfe.js?v=20261101os5"></script>
 <script src="vendor/qrcode.js?v=2.0.4"></script>
 <script src="termo.js?v=20261127te"></script>
-<script src="app.js?v=20261208lb"></script>
+<script src="app.js?v=20261210lm"></script>
 
 </body>
 </html>

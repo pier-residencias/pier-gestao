@@ -78,7 +78,7 @@ const modo = () => S.gua ? "Guaritas" : S.adm ? "Administração" : S.setor;
 // Ronda: só no setor Administração (pedido de 24/10/2026)
 // Unidades e moradores: só no setor Administração (pedido de 24/10/2026; dados pessoais)
 // Central de medições (água, energia e gás): só no setor Administração (pedido de 24/10/2026)
-const SO_ADM = ["correspondencias","inicio","aprovacoes","pdpainel","pendencias","cotacoes","gourmet","compras","rondas","unidades","uncadastro","unconfig","medlanc","medidores","medrel","medind","esreservas","esvistorias","esespacos","fornecedores"], FORA_LIMPEZA = ["demandas","emprestimos","minhaequipe"], SO_MANUT = ["prestadores"];
+const SO_ADM = ["correspondencias","inicio","aprovacoes","pdpainel","pendencias","cotacoes","gourmet","compras","rondas","unidades","uncadastro","unconfig","medlanc","medidores","medrel","medind","esreservas","esvistorias","esespacos","fornecedores"], FORA_LIMPEZA = ["demandas","emprestimos","minhaequipe","registrar","indicadores","os"], SO_MANUT = ["prestadores"];
 const naManut = () => !S.adm && S.setor !== "Limpeza";
 const abaNoModo = t => ABAS_GUA.includes(t) ? !!S.gua : S.gua ? false : t === "painel" ? !S.adm : SO_ADM.includes(t) ? S.adm : SO_MANUT.includes(t) ? naManut() : !(!S.adm && S.setor === "Limpeza" && FORA_LIMPEZA.includes(t));
 const ehSindico = () => norm(S.perfil).includes("sindico");
@@ -1965,6 +1965,7 @@ function aplicarPermissoes(){
   $("#i-importar").hidden = !can("itens_editar");
   $("#i-exportar").hidden = !can("exportar");
   $("#i-apagar").hidden = !(S.perfil === "Administração" && S.setor === "Limpeza");
+  $("#i-zerar").hidden = $("#i-apagar").hidden;
   $("#o-nova").hidden = !can("os_abrir");
   $("#dm-nova").hidden = !can("dem_delegar");
   $("#pv-box").hidden = !can("dem_delegar");
@@ -4137,6 +4138,21 @@ function exportarEstoque(){
   } catch(e){ toast(e.message || "Não foi possível gerar a planilha.", true); }
 }
 $("#i-exportar").addEventListener("click", exportarEstoque);
+// Administração: zera o saldo de todos os itens da Limpeza (os itens ficam; o histórico guarda os saldos antigos) — 10/12/2026
+function zerarEstoqueLimpeza(){
+  if (S.perfil !== "Administração" || S.setor !== "Limpeza") return;
+  const l = itensArr(), n = l.filter(i => Number(i.qtd) !== 0).length;
+  $("#modal-box").innerHTML = `<h3>Zerar o estoque da Limpeza</h3>
+    <p>${n ? `<b>${n} ite${n === 1 ? "m está" : "ns estão"}</b> com saldo e vão ficar em <b>0</b>.` : "Todos os itens já estão em 0."} Os ${l.length} itens continuam na lista, prontos para você lançar as quantidades à mão na <b>Contagem de estoque</b>.</p>
+    <ul class="hint" style="margin:6px 0 10px 18px"><li>Cada zeragem fica no Histórico (com o saldo que existia).</li><li>Contagens pendentes da Limpeza são canceladas.</li></ul>
+    <p><button class="btn" type="button" id="zr-exp">Baixar a planilha antes (recomendado)</button></p>
+    <div class="field"><label for="zr-conf">Para confirmar, digite <b>ZERAR</b></label><input class="input" id="zr-conf" autocomplete="off" maxlength="10"></div>
+    <div class="actions"><button class="btn danger" type="button" id="zr-ok" disabled>Zerar estoque</button><button class="btn" type="button" id="zr-x">Cancelar</button><span class="hint" id="zr-msg"></span></div>`;
+  $("#modal").hidden = false; $("#zr-x").onclick = fecharModal; $("#zr-exp").onclick = exportarEstoque; $("#zr-conf").focus();
+  $("#zr-conf").oninput = () => { $("#zr-ok").disabled = $("#zr-conf").value.trim().toUpperCase() !== "ZERAR"; };
+  $("#zr-ok").onclick = () => enviar($("#zr-ok"), $("#zr-msg"), "zerarEstoqueSetor", {setor:"Limpeza", confirma:$("#zr-conf").value.trim()}, r => { INV_CT.val.clear(); $("#zr-msg").className = "hint"; $("#zr-msg").textContent = r.msg || ""; $("#zr-ok").hidden = true; $("#zr-x").textContent = "Fechar"; });
+}
+$("#i-zerar").addEventListener("click", zerarEstoqueLimpeza);
 // Administração: apaga toda a lista do estoque da Limpeza (com cópia de segurança no Drive)
 $("#i-apagar").addEventListener("click", () => {
   if (S.perfil !== "Administração" || S.setor !== "Limpeza") return;
@@ -10110,7 +10126,8 @@ function renderContagem(){
   sc.innerHTML = `<option value="">Todas as categorias</option>` + cats.map(l => `<option ${l===INV_CT.cat?"selected":""}>${esc(l)}</option>`).join("");
   if (document.activeElement !== $("#invct-busca")) $("#invct-busca").value = INV_CT.q;
   $("#t-contagem").classList.toggle("invct-sem-just", invSemJust());
-  if ($("#invct-entrada")) $("#invct-entrada").hidden = !can("registrar_entrada");
+  $("#invct-zerar").hidden = !(S.perfil === "Administração" && S.setor === "Limpeza");
+  $("#invct-enviar").textContent = invSemJust() ? "Atualizar estoque" : "Enviar contagem";
   // avisos do topo
   const rec = invCtParaRecontar();
   const avisos = [];
@@ -10163,7 +10180,7 @@ function invCtResultado(i, v, mudou){
   const q = invCtNum(v.qtd);
   if (v.qtd === undefined || v.qtd === "") return `<span class="muted">—</span>`;
   if (!Number.isFinite(q) || q < 0) return `<span class="invct-dif falta">Número inválido</span>`;
-  if (invSemJust() && q < Number(i.qtd)) return `<span class="invct-dif falta">Saída (consumo) ${fNum(Number(i.qtd) - q)}</span>`;
+  if (invSemJust() && q !== Number(i.qtd)) return q > Number(i.qtd) ? `<span class="invct-dif sobra">Entrada +${fNum(q - Number(i.qtd))}</span>` : `<span class="invct-dif falta">Retirada −${fNum(Number(i.qtd) - q)}</span>`;
   return invCtDif(q - Number(i.qtd));
 }
 function invCtResumo(){
@@ -10240,7 +10257,7 @@ if ($("#t-contagem")) {
     const ed = e.target.closest("[data-cted]"); if (ed) { abrirItem(ed.dataset.cted); return; }
     const dl = e.target.closest("[data-ctdel]"); if (dl) { invCtExcluir(dl.dataset.ctdel); return; }
     const vo = e.target.closest("[data-ctvolta]"); if (vo) { enviar(vo, null, "itemForaLista", {id:vo.dataset.ctvolta, fora:false}); return; }
-    if (e.target.closest("#invct-entrada")) { setTab("registrar"); const b = $('#seg [data-tipo="entrada"]'); if (b) b.click(); return; }
+    if (e.target.closest("#invct-zerar")) { zerarEstoqueLimpeza(); return; }
     if (e.target.closest("#invct-fora")) { INV_CT.fora = !INV_CT.fora; renderContagem(); return; }
     const c = e.target.closest("[data-ctcancel]");
     if (c) { const ct = (S.contagens||[]).find(x => x.id === c.dataset.ctcancel); if (ct) enviar(c, null, "contagemCancelar", {id:ct.id, versao:ct.versao}); }
