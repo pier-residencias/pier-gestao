@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-10 Pier Gestão 2.0 — Administração: estoque de material de escritório';
+const VERSAO = '2026-12-11 Pier Gestão 2.0 — Lembretes: o gerente recebe o que aguarda a aprovação dele';
 
 function doGet() {
   TABS = {};
@@ -4547,14 +4547,39 @@ function lembMoldura(titulo, sub, miolo, cfg, logo) {
     + '</div></div>';
 }
 // e-mail de um responsável: assunto, texto simples (para programas sem HTML) e HTML
-function lembEmailResp(resp, lista, hj, cfg, logo) {
+// ----- gerente (11/12/2026): o e-mail da Gerência também lista o que aguarda a aprovação dele -----
+const lembEhGerencia = r => chaveNome(r) === 'gerencia' || chaveNome(r) === 'gerente';
+function lembGerenteItens() {
+  const l = [], vivo = p => p.status !== 'Cancelado' && p.status !== 'Concluído';
+  linhas(tabela('pend')).forEach(p => {
+    if (!vivo(p)) return;
+    if (p.aprovacao === 'Aguardando gerente') l.push({ tipo: 'Pendência — inclusão', num: p.numero, desc: p.titulo, onde: 'Controle de pendências' });
+    if (pendConclPendente(p) && !String(p.conclGerente || '').trim()) l.push({ tipo: 'Pendência — conclusão', num: p.numero, desc: p.titulo, onde: 'Controle de pendências' });
+  });
+  try { linhas(tabela('cot')).forEach(c => { if (cotAguardando(c.status) && c.status !== COT_STATUS.sindico && !String(c.aprovGerente || '').trim()) l.push({ tipo: 'Cotação', num: c.numero, desc: c.finalidade + (c.vencedor ? ' · ' + c.vencedor : ''), onde: 'Cotações' }); }); } catch (e) {}
+  try { linhas(tabela('os')).forEach(o => { if (o.status === OS_STATUS.gerente) l.push({ tipo: 'OS — fechamento', num: o.numero, desc: o.titulo, onde: 'Ordens de serviço (filtro Aguardando gerente)' }); }); } catch (e) {}
+  return l;
+}
+function lembGerenteHtml(ap) {
+  if (!ap.length) return '';
+  const th = 'style="text-align:left;padding:8px 10px;font-size:12px;color:#5b6b7a;border-bottom:2px solid #d6e0e8;font-weight:600"';
+  const td = 'style="padding:8px 10px;border-bottom:1px solid #e6edf2;vertical-align:top;font-size:14px;color:#16283a"';
+  return '<h2 style="margin:4px 0 6px;font-size:17px;color:#3949ab;border-bottom:2px solid #3949ab;padding-bottom:4px">Aguardando a sua aprovação (' + ap.length + ')</h2>'
+    + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 18px"><tr><th ' + th + ' width="170">O quê</th><th ' + th + ' width="70">Nº</th><th ' + th + '>Descrição</th><th ' + th + ' width="170">Onde aprovar</th></tr>'
+    + ap.map(a => '<tr><td ' + td + '><b>' + lembH(a.tipo) + '</b></td><td ' + td + '>' + lembH(a.num || '—') + '</td><td ' + td + '>' + lembH(String(a.desc || '').slice(0, 160)) + '</td><td ' + td.replace('font-size:14px;color:#16283a', 'font-size:12px;color:#5b6b7a') + '>' + lembH(a.onde) + '</td></tr>').join('')
+    + '</table>' + '<h2 style="margin:4px 0 6px;font-size:17px;color:#17324d;border-bottom:2px solid #17324d;padding-bottom:4px">Pendências com você</h2>';
+}
+const lembGerenteTexto = ap => ap.length ? ['AGUARDANDO A SUA APROVAÇÃO (' + ap.length + ')'].concat(ap.map(a => ' • ' + a.tipo + (a.num ? ' Nº ' + a.num : '') + ' – ' + String(a.desc || '').slice(0, 140) + ' (' + a.onde + ')'), ['', 'PENDÊNCIAS COM VOCÊ']) : [];
+function lembEmailResp(resp, lista, hj, cfg, logo, ap) {
+  ap = ap || [];
   const atras = lista.filter(p => lembAtras(p, hj) > 0).length;
   const x = { responsavel: resp, total: lista.length, atrasadas: atras, data: lembDt(hj) };
   const abertura = lembTrocar(cfg.abertura, x);
-  const html = lembMoldura('Pendências de ' + resp, lembDt(hj) + ' · ' + lembPlural(lista.length, 'em aberto', 'em aberto') + (atras ? ' · ' + lembPlural(atras, 'atrasada', 'atrasadas') : ''),
-    (abertura ? '<p style="font-size:14px;color:#16283a;margin:0 0 14px">' + lembTxtHtml(abertura) + '</p>' : '') + lembHtmlLista(lista, hj, cfg), cfg, logo);
-  const texto = [abertura, ''].concat(lista.map(p => lembLinha(p, hj)), ['', lembTrocar(cfg.fechamento, x), '', cfg.assinatura]).join('\n');
-  return { assunto: 'Pier Gestão – pendências de ' + resp + ': ' + lista.length + ' em aberto' + (atras ? ', ' + atras + ' atrasada' + (atras === 1 ? '' : 's') : ''), texto, html };
+  const html = lembMoldura('Pendências de ' + resp, lembDt(hj) + ' · ' + lembPlural(lista.length, 'em aberto', 'em aberto') + (atras ? ' · ' + lembPlural(atras, 'atrasada', 'atrasadas') : '') + (ap.length ? ' · ' + ap.length + ' aguardando aprovação' : ''),
+    (abertura ? '<p style="font-size:14px;color:#16283a;margin:0 0 14px">' + lembTxtHtml(abertura) + '</p>' : '') + lembGerenteHtml(ap)
+    + (lista.length ? lembHtmlLista(lista, hj, cfg) : '<p style="font-size:14px;color:#5b6b7a">Nenhuma pendência em aberto com você.</p>'), cfg, logo);
+  const texto = [abertura, ''].concat(lembGerenteTexto(ap), lista.map(p => lembLinha(p, hj)), ['', lembTrocar(cfg.fechamento, x), '', cfg.assinatura]).join('\n');
+  return { assunto: 'Pier Gestão – ' + (ap.length ? ap.length + ' aguardando sua aprovação e ' : 'pendências de ' + resp + ': ') + lista.length + ' pendência' + (lista.length === 1 ? '' : 's') + ' em aberto' + (atras ? ', ' + atras + ' atrasada' + (atras === 1 ? '' : 's') : ''), texto, html };
 }
 function lembEmailSindico(d, semEmail, cfg, logo) {
   const total = Object.keys(d.grupos).reduce((s, k) => s + d.grupos[k].length, 0) + d.semResp.length;
@@ -4575,14 +4600,17 @@ function lembEnviar(forcado) {
   const props = PropertiesService.getScriptProperties(), d = lembDados(), cfg = lembCfg();
   if (!forcado && props.getProperty('LEMB_PEND_DIA') === d.hj) return { enviados: 0, msg: 'Os lembretes de hoje já foram enviados.' };
   const sind = emailsDoSetor('Síndico'), enviados = [], semEmail = [];
+  // a Gerência recebe também o que aguarda a aprovação dela, mesmo sem pendências próprias
+  const ap = lembGerenteItens(), rGer = Object.keys(d.grupos).find(lembEhGerencia) || (ap.length ? 'Gerência' : '');
+  if (rGer && !d.grupos[rGer]) d.grupos[rGer] = [];
   Object.keys(d.grupos).sort((a, b) => a.localeCompare(b, 'pt-BR')).forEach(resp => {
     const lista = d.grupos[resp];
     const dest = emailsDoSetor(resp).filter(e => sind.indexOf(e) < 0); // o síndico já recebe tudo no resumo
     if (!dest.length) { if (!emailsDoSetor(resp).length) semEmail.push(resp); return; }
-    const m = lembEmailResp(resp, lista, d.hj, cfg);
+    const m = lembEmailResp(resp, lista, d.hj, cfg, null, resp === rGer ? ap : []);
     try {
       MailApp.sendEmail({ to: dest.join(','), subject: m.assunto, body: m.texto, htmlBody: m.html, inlineImages: { logo: lembLogoBlob() }, name: 'Pier Gestão' });
-      enviados.push(resp + ' (' + lista.length + ')');
+      enviados.push(resp + ' (' + lista.length + (resp === rGer && ap.length ? ' + ' + ap.length + ' para aprovar' : '') + ')');
     } catch (e) { Logger.log('Lembrete de ' + resp + ' não enviado: ' + e.message); }
   });
   let resumo = '';
@@ -4614,9 +4642,10 @@ function pendLembretesAcao(op, conta, req) {
     const d = lembDados(), cfg = req && req.cfg ? Object.assign(lembCfg(), req.cfg) : lembCfg(), resp = String((req && req.resp) || '');
     const logo = 'data:image/png;base64,' + LEMB_LOGO_B64;
     if (resp === '__sindico') return { previa: lembEmailSindico(d, [], cfg, logo) };
+    if (resp === '__gerente') { const ap = lembGerenteItens(), rg = Object.keys(d.grupos).find(lembEhGerencia) || 'Gerência'; return { previa: Object.assign(lembEmailResp(rg, d.grupos[rg] || [], d.hj, cfg, logo, ap), { resp: rg }) }; }
     const r = d.grupos[resp] ? resp : Object.keys(d.grupos).sort((a, b) => a.localeCompare(b, 'pt-BR'))[0];
     if (!r) throw falha('Não há pendências em aberto com responsável para mostrar a prévia.');
-    return { previa: Object.assign(lembEmailResp(r, d.grupos[r], d.hj, cfg, logo), { resp: r }) };
+    return { previa: Object.assign(lembEmailResp(r, d.grupos[r], d.hj, cfg, logo, lembEhGerencia(r) ? lembGerenteItens() : []), { resp: r }) };
   }
   if (op === 'ativar' || op === 'desativar') {
     ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === LEMB_FUNCAO).forEach(t => ScriptApp.deleteTrigger(t));
@@ -4635,7 +4664,8 @@ function lembStatus() {
     ativo: lembAtivo(), erroAcionador: LEMB_ERRO_ACION, ultimo: PropertiesService.getScriptProperties().getProperty('LEMB_PEND_ULTIMO') || '',
     previa: Object.keys(d.grupos).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(resp => ({ resp, n: d.grupos[resp].length,
       atrasadas: d.grupos[resp].filter(p => { const pz = lembPrazo(p); return pz && pz < d.hj; }).length, emails: emailsDoSetor(resp).length })),
-    semResp: d.semResp.length, sindico: sind.length, cfg: lembCfg() } };
+    semResp: d.semResp.length, sindico: sind.length, cfg: lembCfg(),
+    gerente: { aprovar: lembGerenteItens().length, emails: emailsDoSetor('Gerência').length } } };
 }
 
 // ---------- controle de pendências (menu Administração) ----------
