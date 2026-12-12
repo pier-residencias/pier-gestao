@@ -7775,7 +7775,7 @@ function miAnalise(x){
 function miPeriodos(){ return [...new Set(MI.d.mi.filter(x => x.origem !== "Histórico Exista").map(x => x.periodo).concat(MI.d.mir.map(x => x.periodo)))].filter(Boolean).sort().reverse(); }
 function renderMI(){
   const sec = $("#t-medind"); if (!sec || sec.hidden) return;
-  const box = $("#mi-corpo"); $("#mi-importar").hidden = !can("med_lancar"); $("#mi-imps").hidden = !MI.d;
+  const box = $("#mi-corpo"); $("#mi-importar").hidden = !can("med_lancar"); $("#mi-contas").hidden = !can("med_lancar"); $("#mi-imps").hidden = !MI.d;
   if (MI.erro && !MI.d) { box.innerHTML = `<div class="notice crit">${esc(MI.erro)}${/desconhecida/i.test(MI.erro) ? " A medição individual precisa do Apps Script novo (colar o código e implantar uma nova versão)." : ""}</div>`; return; }
   if (!MI.d) { box.innerHTML = `<div class="empty"><span class="spin" aria-hidden="true"></span> Carregando…</div>`; return; }
   $$("#mi-vistas [data-v]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === MI.vista)));
@@ -7818,7 +7818,7 @@ function renderMI(){
     + (vis.length ? vis.map(x => { const a = an.get(x.id); return `<tr class="click ${a.alerta ? "mi-alerta" : ""}" data-mi-u="${esc(x.id)}" tabindex="0"><td>${esc(miBlocoRot(x.bloco))}</td><td><b>${esc(x.unidade)}</b></td><td class="hide-s num">${x.leituraAnt !== "" ? mdF(x.leituraAnt, 2) : "—"}</td><td class="hide-s num">${x.leituraAtual !== "" ? mdF(x.leituraAtual, 2) : "—"}</td><td class="num"><b>${mdF(x.consumo, 2)} m³</b></td><td class="hide-m num">${a.media !== null ? mdF(a.media, 2) + " m³" : "—"}</td><td class="num">${x.valor !== "" ? fBRL(x.valor) : "—"}</td><td>${pill(a)}</td></tr>`; }).join("")
       : `<tr><td colspan="8"><div class="empty">Nenhuma unidade com esses filtros.</div></td></tr>`)
     + `</tbody></table></div>`;
-  h += can("med_lancar") ? `<p class="hint mi-rod">Importou o período errado? <button type="button" class="link" id="mi-excluir">Excluir ${esc(miRotPer(MI.per))}</button></p>` : "";
+  h += can("med_lancar") ? `<p class="hint mi-rod"><button type="button" class="link" id="mi-email">✉ Enviar o relatório de ${esc(miRotPer(MI.per))} por e-mail</button> · Importou o período errado? <button type="button" class="link" id="mi-excluir">Excluir ${esc(miRotPer(MI.per))}</button></p>` : "";
   box.innerHTML = h;
 }
 // conferência: conta da concessionária x soma da Exista x hidrômetros de água da área comum (Central de medições)
@@ -8281,6 +8281,12 @@ function miImportar(){
   $("#mi-ok").onclick = () => { if (lote) { miLoteImportar(lote); return; } if (!lido) return; enviar($("#mi-ok"), $("#mi-msg"), "miImportar", lido, r => { miAplicar(r); MI.per = lido.periodo; fecharModal(); toast(r.msg); renderMI(); }); };
 }
 $("#mi-importar").addEventListener("click", miImportar);
+// contas de gás e energia do condomínio (não individualizadas): PDFs da concessionária, guardados na Central de medições
+$("#mi-contas").addEventListener("click", async () => {
+  if (!MD.d) { try { mdAplicar(await api("medicoes", {}, {soLer:true})); } catch(e){ toast(e.message, true); return; } }
+  $("#mi-contas-arq").click();
+});
+$("#mi-contas-arq").addEventListener("change", ev => { const fs = [...ev.target.files]; ev.target.value = ""; if (fs.length) mdImportarPDFs(fs); });
 $("#mi-per").addEventListener("change", e => { MI.per = e.target.value; renderMI(); });
 $("#mi-bloco").addEventListener("change", e => { MI.bloco = e.target.value; renderMI(); });
 $("#mi-q").addEventListener("input", e => { MI.q = e.target.value.trim(); renderMI(); });
@@ -8292,6 +8298,13 @@ $("#mi-corpo").addEventListener("click", e => {
   const u = e.target.closest("[data-mi-u]"); if (u) { miAbrirUnidade(u.dataset.miU); return; }
   // card Alertas (12/12/2026): um clique mostra só as unidades em alerta; outro volta para todas
   if (e.target.closest("[data-mi-alertas]")) { MI.f = MI.f === "alertas" ? "" : "alertas"; $("#mi-filtro").value = MI.f; renderMI(); const t = $("#mi-corpo .mi-tab"); if (t && MI.f) t.scrollIntoView({block:"start", behavior:"smooth"}); return; }
+  if (e.target.id === "mi-email") {
+    const per = MI.per;
+    $("#modal-box").innerHTML = `<h3>Enviar o relatório de medições</h3><p>O resumo de <b>${esc(miRotPer(per))}</b> (alertas, consumo por bloco, maiores consumos e área comum), com a planilha do período em anexo, vai para você, para a Gerência e para o Síndico.</p><p class="hint">Na primeira importação de cada mês ele já sai sozinho; use aqui para reenviar.</p><div class="actions"><button class="btn primary" type="button" id="mi-em-ok">Enviar</button><button class="btn" type="button" id="mi-em-x">Cancelar</button><span class="hint" id="mi-em-msg"></span></div>`;
+    $("#modal").hidden = false; $("#mi-em-x").onclick = fecharModal;
+    $("#mi-em-ok").onclick = () => enviar($("#mi-em-ok"), $("#mi-em-msg"), "miEnviarRelatorio", {periodo:per}, r => { fecharModal(); toast(r.msg); });
+    return;
+  }
   if (e.target.id === "mi-excluir") {
     const per = MI.per;
     $("#modal-box").innerHTML = `<h3>Excluir ${esc(miRotPer(per))}?</h3><p>Apaga as unidades e a conferência deste período da medição individual. Use só se importou o arquivo errado; depois é só importar de novo.</p><div class="actions"><button class="btn danger" type="button" id="mi-del-ok">Excluir o período</button><button class="btn" type="button" id="mi-del-x">Cancelar</button><span class="hint" id="mi-del-msg"></span></div>`;
@@ -8544,7 +8557,6 @@ async function mdLerContaPDF(f){
 async function mdImportarPDFs(files){
   if (!MD.d) return;
   const meds = mdOrdem(MD.d.medidores).filter(m => m.ativo !== "Não");
-  if (!meds.length) { toast("Cadastre um medidor ativo em Meus medidores.", true); return; }
   files = files.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf").slice(0, 24);
   if (!files.length) { toast("Escolha os PDFs das contas.", true); return; }
   $("#modal-box").classList.add("largo", "md-pdf-box");
@@ -8556,13 +8568,16 @@ async function mdImportarPDFs(files){
     try { const {b64, r} = await mdLerContaPDF(f); lista.push({f, b64, r}); } catch(e){ lista.push({f, erro:e.message || "não deu para ler"}); }
   }
   const n2 = v => v === "" || v === undefined || isNaN(v) ? "" : String(v).replace(".", ",");
-  const optMed = sel => meds.map(m => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.tipo)} · ${esc(m.nome)}</option>`).join("");
+  // gás e energia sem medidor cadastrado: a conta entra num "Conta do condomínio" criado na hora (12/12/2026)
+  const novos = ["Energia","Gás"].filter(t => !meds.some(m => m.tipo === t)).map(t => ({id:"novo:" + t, tipo:t, nome:"Conta do condomínio (criar)"}));
+  const optMed = sel => meds.concat(novos).map(m => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.tipo)} · ${esc(m.nome)}</option>`).join("");
+  lista.forEach(x => { if (x.r && !x.r.medidor && novos.some(n => n.tipo === x.r.tipo)) { x.r.medidor = "novo:" + x.r.tipo; x.r.medidorCerto = true; } });
   $("#modal-box").innerHTML = `<h3>Importar contas em PDF</h3>
     <p class="muted">Confira o que foi lido de cada PDF e corrija se precisar. Cada linha vira uma conta mensal, com o PDF guardado junto.</p>
     <div class="tablebox md-pdf-tab"><table><thead><tr><th>Lançar</th><th>Arquivo</th><th>Medidor</th><th>Mês</th><th class="num">Consumo</th><th class="num">Valor (R$)</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
     ${lista.map((x, i) => x.erro ? `<tr><td></td><td>${esc(x.f.name)}</td><td colspan="5" class="muted">—</td><td><span class="cc-al crit">${esc(x.erro)}</span></td></tr>` : `<tr data-i="${i}">
       <td><input type="checkbox" data-k="ok" checked aria-label="Lançar ${esc(x.f.name)}"></td><td class="md-pdf-nome">${esc(x.f.name)}${x.r.achou.length ? "" : `<span class="sub">sem texto: preencha à mão</span>`}</td>
-      <td><select class="input" data-k="medidor">${optMed(x.r.medidor || meds[0].id)}</select>${x.r.medidor && !x.r.medidorCerto ? `<span class="sub">confira o medidor</span>` : ""}</td>
+      <td><select class="input" data-k="medidor">${optMed(x.r.medidor || (meds[0] || novos[0] || {}).id)}</select>${x.r.medidor && !x.r.medidorCerto ? `<span class="sub">confira o medidor</span>` : ""}</td>
       <td><input class="input" type="month" data-k="mes" max="${hoje().slice(0, 7)}" value="${esc(x.r.mes)}">${x.r.mesDoVenc ? `<span class="sub">pelo vencimento</span>` : ""}</td>
       <td><input class="input num" data-k="consumo" inputmode="decimal" value="${n2(x.r.consumo)}"></td><td><input class="input num" data-k="valor" inputmode="decimal" value="${x.r.valor === "" ? "" : n2(Number(x.r.valor).toFixed(2))}"></td>
       <td><input class="input" type="date" data-k="vencimento" value="${esc(x.r.vencimento)}"></td><td data-st></td></tr>`).join("")}</tbody></table></div>
