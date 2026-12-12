@@ -7801,6 +7801,7 @@ function renderMI(){
     + card("Soma das unidades", `${mdF(soma, 2)} m³`, `${doPer.length} unidade${doPer.length === 1 ? "" : "s"}${ini && fim ? ` · ${fData(ini)} a ${fData(fim)}` : ""}`, "azul", icoAgua)
     + card("Valor individualizado", valor ? fBRL(valor) : "—", "soma do valor das unidades", "verde", '<path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.6 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3"/>')
     + card("Alertas", String(alertas.length), `${altos} com ${MI_ALTO} m³ ou mais · ${subiram} subiram muito`, alertas.length ? "vermelho" : "verde", icoAlerta)
+      .replace('<div class="pp-card md-kpi">', `<button type="button" class="pp-card md-kpi${MI.f === "alertas" ? " sel" : ""}" data-mi-alertas aria-pressed="${MI.f === "alertas"}" title="${MI.f === "alertas" ? "Mostrar todas as unidades" : "Mostrar só as unidades em alerta"}">`).replace(/<\/div>$/, "</button>")
     + `</div>`;
   h += miConferencia(soma);
   // consumo por bloco
@@ -8289,6 +8290,8 @@ $("#mi-corpo").addEventListener("click", e => {
   if (e.target.id === "mi-nomear") { miNomearBlocos(); return; }
   const b = e.target.closest("[data-mi-bloco]"); if (b) { MI.bloco = MI.bloco === b.dataset.miBloco ? "" : b.dataset.miBloco; renderMI(); return; }
   const u = e.target.closest("[data-mi-u]"); if (u) { miAbrirUnidade(u.dataset.miU); return; }
+  // card Alertas (12/12/2026): um clique mostra só as unidades em alerta; outro volta para todas
+  if (e.target.closest("[data-mi-alertas]")) { MI.f = MI.f === "alertas" ? "" : "alertas"; $("#mi-filtro").value = MI.f; renderMI(); const t = $("#mi-corpo .mi-tab"); if (t && MI.f) t.scrollIntoView({block:"start", behavior:"smooth"}); return; }
   if (e.target.id === "mi-excluir") {
     const per = MI.per;
     $("#modal-box").innerHTML = `<h3>Excluir ${esc(miRotPer(per))}?</h3><p>Apaga as unidades e a conferência deste período da medição individual. Use só se importou o arquivo errado; depois é só importar de novo.</p><div class="actions"><button class="btn danger" type="button" id="mi-del-ok">Excluir o período</button><button class="btn" type="button" id="mi-del-x">Cancelar</button><span class="hint" id="mi-del-msg"></span></div>`;
