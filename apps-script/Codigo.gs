@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-12 Pier Gestão 2.0 — Medição individual: relatório mensal por e-mail';
+const VERSAO = '2026-12-16 Pier Gestão 2.0 — Espaço Gourmet: avisos à Administração com novo layout';
 
 function doGet() {
   TABS = {};
@@ -3559,9 +3559,57 @@ function grMandar(o) {
   }
   MailApp.sendEmail(Object.assign({}, o, { replyTo: responder }, cco));
 }
-function grAvisarAdm(assunto, linhasTxt) {
+// aviso à Administração: texto simples + versão bonita (html), no mesmo visual dos lembretes (16/12/2026)
+function grAvisarAdm(assunto, linhasTxt, html) {
   const para = grAdmEmails(); if (!para.length) return false;
-  try { MailApp.sendEmail({ to: para.join(','), subject: 'Pier Gestão – ' + assunto, body: linhasTxt.join('\n') + '\n\nVeja em Reserva do Espaço Gourmet: ' + GR_SITE, name: 'Pier Gestão' }); return true; } catch (e) { return false; }
+  try {
+    const o = { to: para.join(','), subject: 'Pier Gestão – ' + assunto, body: linhasTxt.join('\n') + '\n\nVeja em Reserva do Espaço Gourmet: ' + GR_SITE, name: 'Pier Gestão' };
+    if (html) { o.htmlBody = html; try { o.inlineImages = { logo: lembLogoBlob() }; } catch (e) { o.htmlBody = html.replace(/<img[^>]*cid:logo[^>]*>/, ''); } }
+    MailApp.sendEmail(o); return true;
+  } catch (e) { return false; }
+}
+// e-mail da Administração (Espaço Gourmet): moldura dos lembretes, com o botão para abrir a tela
+function grAdmHtml(titulo, sub, corpo, logo) {
+  const cfg = Object.assign({}, lembCfg(), { fechamento: '', assinatura: '' });
+  const botao = '<p style="margin:22px 0 4px"><a href="' + GR_SITE + '" style="display:inline-block;background:#17324d;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px">Abrir Reserva do Espaço Gourmet</a></p>';
+  return lembMoldura(titulo, sub, corpo + botao, cfg, logo).replace(/Veja e atualize em:[^<]*/, 'Aviso automático do Pier Gestão para a Administração.');
+}
+function grTermoAssinadoHtml(x, nome) {
+  const H = lembH, dt = String(x.data || '').split('-').reverse().join('/');
+  const lin = (r, v) => '<tr><td style="padding:7px 10px;font-size:13px;color:#5b6b7a;width:140px;border-bottom:1px solid #e6edf2">' + r + '</td><td style="padding:7px 10px;font-size:14px;color:#16283a;border-bottom:1px solid #e6edf2">' + v + '</td></tr>';
+  const b = '<p style="font-size:14px;color:#16283a;margin:0 0 12px">O morador assinou o termo. <b>Falta confirmar a reserva no sistema da administradora.</b></p>'
+    + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #d6e0e8;border-radius:10px">'
+    + lin('Espaço', H(x.espaco || 'Espaço Gourmet')) + lin('Data da reserva', '<b>' + H(dt) + '</b>') + lin('Unidade', H((x.bloco || '') + ' · ' + (x.unidade || ''))) + lin('Assinado por', H(nome || '')) + (x.solicitacao ? lin('Solicitação', H(x.solicitacao)) : '')
+    + '</table><p style="font-size:13px;color:#5b6b7a;margin:12px 0 0">Quando chegar o e-mail de confirmação da administradora (ou ao clicar em Confirmar no Pier Gestão), o morador recebe a confirmação.</p>';
+  return grAdmHtml('Termo assinado: confirme a reserva', lembDt(hoje()) + ' · reserva de ' + dt, b);
+}
+// "atenção ao termo": prazos vencidos e reservas sem e-mail, em tabelas por data
+function grAvisoTermoHtml(itens, logo) {
+  const H = lembH, dt = s => String(s || '').split(' ')[0].split('-').reverse().join('/');
+  const dia = s => { try { const d = new Date(String(s).slice(0, 10) + 'T12:00:00'); return ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getDay()]; } catch (e) { return ''; } };
+  const th = 'style="text-align:left;padding:8px 10px;font-size:12px;color:#5b6b7a;border-bottom:2px solid #d6e0e8;font-weight:600"';
+  const td = 'style="padding:9px 10px;border-bottom:1px solid #e6edf2;font-size:14px;color:#16283a;vertical-align:top"';
+  const h2 = (t, c) => '<h2 style="margin:20px 0 6px;font-size:17px;color:' + c + ';border-bottom:2px solid ' + c + ';padding-bottom:4px">' + t + '</h2>';
+  const fone = f => { const n = String(f || '').replace(/\D/g, ''); if (n.length < 10) return ''; const w = n.length <= 11 ? '55' + n : n; return '<div style="font-size:12px;margin-top:2px"><a href="https://wa.me/' + w + '" style="color:#1e7b3c;text-decoration:none">WhatsApp ' + H(f) + '</a></div>'; };
+  const unid = x => '<b>' + H(x.unidade || '—') + '</b><div style="font-size:12px;color:#5b6b7a">' + H(x.bloco || '') + '</div>';
+  const ven = itens.filter(x => x.tipo === 'vencido').sort((a, b) => a.data < b.data ? -1 : 1), sem = itens.filter(x => x.tipo === 'semEmail').sort((a, b) => a.data < b.data ? -1 : 1);
+  let b = '<p style="font-size:14px;color:#16283a;margin:0 0 12px">Estas reservas do Espaço Gourmet precisam da Administração:</p>';
+  if (ven.length) {
+    b += h2('Prazo vencido: termo não assinado (' + ven.length + ')', '#b42318')
+      + '<p style="font-size:13px;color:#5b6b7a;margin:0 0 8px">O prazo para assinar o termo acabou. Fale com o morador ou <b>decida se cancela a reserva no sistema da administradora</b>.</p>'
+      + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th ' + th + ' width="96">Reserva</th><th ' + th + ' width="150">Unidade</th><th ' + th + '>Morador</th><th ' + th + ' width="96">Prazo era</th></tr>'
+      + ven.map(x => '<tr><td ' + td + '><b>' + dt(x.data) + '</b><div style="font-size:12px;color:#5b6b7a">' + dia(x.data) + '</div></td><td ' + td + '>' + unid(x) + '</td><td ' + td + '>' + H(x.nome || '—') + fone(x.telefone) + '</td><td ' + td + '><span style="display:inline-block;padding:2px 8px;border-radius:10px;background:#fde8e8;color:#b42318;font-size:12px;font-weight:600">' + (x.prazo ? dt(x.prazo) : 'vencido') + '</span></td></tr>').join('')
+      + '</table>';
+  }
+  if (sem.length) {
+    b += h2('Sem e-mail no cadastro (' + sem.length + ')', '#a15c00')
+      + '<p style="font-size:13px;color:#5b6b7a;margin:0 0 8px">O termo não pôde ser enviado. <b>Avise o morador para assinar o termo na Administração</b> e, se puder, cadastre o e-mail da unidade.</p>'
+      + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th ' + th + ' width="96">Reserva</th><th ' + th + ' width="150">Unidade</th><th ' + th + '>Motivo</th></tr>'
+      + sem.map(x => '<tr><td ' + td + '><b>' + dt(x.data) + '</b><div style="font-size:12px;color:#5b6b7a">' + dia(x.data) + '</div></td><td ' + td + '>' + unid(x) + '</td><td ' + td + '>' + H(x.motivo || 'sem e-mail no cadastro') + '</td></tr>').join('')
+      + '</table>';
+  }
+  const partes = [ven.length ? lembPlural(ven.length, 'prazo vencido', 'prazos vencidos') : '', sem.length ? lembPlural(sem.length, 'sem e-mail', 'sem e-mail') : ''].filter(Boolean).join(' · ');
+  return grAdmHtml('Espaço Gourmet: atenção ao termo', lembDt(hoje()) + (partes ? ' · ' + partes : ''), b, logo);
 }
 const grQuando = ms => Utilities.formatDate(new Date(ms), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
 const grMs = s => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime() : NaN; };
@@ -3575,7 +3623,7 @@ function grAutoProcessar() {
     if (daAdm && (x.status === 'Solicitada' || x.status === 'Pré-reserva') && !x.termoAvisoEm && !x.termoAssinadoEm) {
       const u = grAcharUnidade(x.bloco, x.unidade), esc = grPessoaReserva(u, x.solicitante), p = esc.p && esc.p.email ? esc.p : null;
       if (!p) { gravar(t, Object.assign({ termoAvisoEm: agora(), termoObs: esc.motivo || 'Sem e-mail no cadastro da unidade' }, esc.p ? { unidadeId: u.id, solicitante: x.solicitante || esc.p.nome } : {}), x._row); semEmail++;
-        avisoAdm.push('• ' + String(x.data).split('-').reverse().join('/') + ' · ' + (x.bloco || '') + ' ' + (x.unidade || '') + ': ' + (esc.motivo || 'sem e-mail no cadastro').toLowerCase() + ' — avise o morador para assinar o termo na Administração.'); return; }
+        avisoAdm.push({ tipo: 'semEmail', data: x.data, bloco: x.bloco, unidade: x.unidade, motivo: esc.motivo || 'Sem e-mail no cadastro', txt: '• ' + String(x.data).split('-').reverse().join('/') + ' · ' + (x.bloco || '') + ' ' + (x.unidade || '') + ': ' + (esc.motivo || 'sem e-mail no cadastro').toLowerCase() + ' — avise o morador para assinar o termo na Administração.' }); return; }
       const prazoMs = Math.min(agoraMs + cfg.prazoH * 3600000, grMs(x.data) - 3600000);
       const o = { tipoSol: 'Unidade', unidadeId: u.id, solicitante: x.solicitante && !u.alugado ? x.solicitante : p.nome, email: p.email, telefone: p.telefone || '', status: 'Aguardando assinatura', termoPrazo: grQuando(prazoMs), termoAvisoEm: agora(), termoObs: '' };
       if (!x.horario) o.horario = (grEspacoSeguro(x.espaco) || {}).horario || '';
@@ -3592,7 +3640,7 @@ function grAutoProcessar() {
       // 3) prazo vencido: avisa a Administração uma vez
       if (!x.termoVencidoEm && agoraMs >= fim) {
         gravar(t, { termoVencidoEm: agora() }, x._row); vencidos++;
-        avisoAdm.push('• PRAZO VENCIDO: ' + (x.solicitante || '') + ' (' + (x.bloco || '') + ' ' + (x.unidade || '') + ') não assinou o termo da reserva de ' + String(x.data).split('-').reverse().join('/') + '. Decida se cancela no sistema da administradora.');
+        avisoAdm.push({ tipo: 'vencido', data: x.data, bloco: x.bloco, unidade: x.unidade, nome: x.solicitante, telefone: x.telefone, prazo: x.termoPrazo, txt: '• PRAZO VENCIDO: ' + (x.solicitante || '') + ' (' + (x.bloco || '') + ' ' + (x.unidade || '') + ') não assinou o termo da reserva de ' + String(x.data).split('-').reverse().join('/') + '. Decida se cancela no sistema da administradora.' });
       }
     }
     // 4) confirmada (pelo e-mail da administradora ou pela Administração): avisa o morador uma vez
@@ -3601,7 +3649,11 @@ function grAutoProcessar() {
       if (grAvisar(x, '', cfgE)) { gravar(t, { confAvisoEm: agora(), avisoEm: agora() }, x._row); confirmados++; }
     }
   });
-  if (avisoAdm.length) grAvisarAdm('Reservas do Espaço Gourmet: atenção ao termo', ['Reservas do Espaço Gourmet que precisam da Administração:', ''].concat(avisoAdm));
+  if (avisoAdm.length) {
+    const nv = avisoAdm.filter(a => a.tipo === 'vencido').length, ns = avisoAdm.length - nv;
+    grAvisarAdm('Espaço Gourmet: ' + [nv ? lembPlural(nv, 'termo com prazo vencido', 'termos com prazo vencido') : '', ns ? lembPlural(ns, 'reserva sem e-mail', 'reservas sem e-mail') : ''].filter(Boolean).join(' e '),
+      ['Reservas do Espaço Gourmet que precisam da Administração:', ''].concat(avisoAdm.map(a => a.txt)), grAvisoTermoHtml(avisoAdm));
+  }
   return [enviados + ' termo(s) enviado(s)', lembretes + ' lembrete(s)', vencidos + ' prazo(s) vencido(s)', semEmail + ' sem e-mail', confirmados + ' confirmação(ões) ao morador'];
 }
 function grEspacoSeguro(nome) { try { return grEspaco(nome); } catch (e) { return null; } }
@@ -4005,7 +4057,7 @@ function grAssinarAplicar(x, r, via, conta) {
   let cfg = null; try { cfg = grEspaco(x.espaco); } catch (e) { cfg = { horario: x.horario, cobranca: 'boleto condominial' }; }
   const env = grAvisar(x, d.reserva.andar, cfg, arq);
   if (env) gravar(t, { avisoEm: agora() }, x._row);
-  if (daAdm) grAvisarAdm('Termo assinado: confirme a reserva na administradora', ['O termo da reserva do ' + x.espaco + ' de ' + String(x.data).split('-').reverse().join('/') + ' foi assinado por ' + nome + ' (' + (x.bloco || '') + ' ' + (x.unidade || '') + ')' + (x.solicitacao ? ', solicitação ' + x.solicitacao : '') + '.', 'Falta confirmar a reserva no sistema da administradora. Quando chegar o e-mail de confirmação (ou ao clicar em Confirmar no Pier Gestão), o morador recebe a confirmação.']);
+  if (daAdm) grAvisarAdm('Termo assinado: confirme a reserva na administradora', ['O termo da reserva do ' + x.espaco + ' de ' + String(x.data).split('-').reverse().join('/') + ' foi assinado por ' + nome + ' (' + (x.bloco || '') + ' ' + (x.unidade || '') + ')' + (x.solicitacao ? ', solicitação ' + x.solicitacao : '') + '.', 'Falta confirmar a reserva no sistema da administradora. Quando chegar o e-mail de confirmação (ou ao clicar em Confirmar no Pier Gestão), o morador recebe a confirmação.'], grTermoAssinadoHtml(x, nome));
   return (novo === 'Confirmada' ? 'Termo assinado e reserva confirmada.' : novo === 'Termo assinado' ? 'Termo assinado! A Administração vai confirmar a sua reserva e você receberá a confirmação por e-mail.' : 'Termo assinado. A reserva fica aguardando o pagamento.') + (env ? ' Enviamos uma cópia do termo para ' + x.email + '.' : '');
 }
 function grSha256Hex(v) {
