@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-16 Pier Gestão 2.0 — Espaço Gourmet: avisos à Administração com novo layout';
+const VERSAO = '2026-12-17 Pier Gestão 2.0 — Limpeza: a equipe da Limpeza pode atualizar o estoque';
 
 function doGet() {
   TABS = {};
@@ -6769,7 +6769,8 @@ var FALHA_SIMULADA = '';   // usado só pelos testes: 'apos_marca', 'apos_histor
 var FALHA_ITEM = '';       // testes: limita a falha simulada da aprovação a um item
 var AUDIT_FEITO = false;   // a ação já gravou a própria auditoria detalhada
 
-function podeContar(conta) { const p = conta && conta.perms || {}; return !!conta && (conta.perfil === PERFIL_TOTAL || (conta.perfil !== 'Limpeza' && p.contagem_registrar && (p.setor_manutencao || p.setor_escritorio))); }
+// 17/12/2026: a equipe da Limpeza também lança o estoque dela (com a permissão Registrar contagem); cada item continua preso ao setor (exigirSetor)
+function podeContar(conta) { const p = conta && conta.perms || {}; return !!conta && (conta.perfil === PERFIL_TOTAL || (p.contagem_registrar && (p.setor_manutencao || p.setor_limpeza || p.setor_escritorio))); }
 function exigirContagem(conta) {
   if (!podeContar(conta)) { const e = falha('Seu perfil não tem permissão para registrar contagens.'); e.negado = true; throw e; }
 }
