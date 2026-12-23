@@ -7736,7 +7736,7 @@ async function carregarMed(forcar){
 }
 function renderMedTudo(){ renderMedLanc(); renderMedidores(); renderMedRel(); renderMI(); }
 // ---------- Medição individual (Exista): consumo de água por unidade, alertas e conferência com a concessionária ----------
-const MI = { d:null, erro:"", carregando:false, em:0, per:"", bloco:"", q:"", f:"", ord:"", vista:"periodo", gDe:"", gAte:"", gBloco:"" };
+const MI = { d:null, erro:"", carregando:false, em:0, per:"", bloco:"", q:"", f:"", ord:"", vista:"periodo", gDe:"", gAte:"", gBloco:"", gUn:"" };
 const MI_ALTO = 40;            // a Exista destaca as unidades com 40 m³ ou mais
 const MI_MESES = ["janeiro","fevereiro","marco","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 const miPode = () => can("med_ver") || can("med_lancar") || can("un_ver") || can("un_editar");
@@ -7889,8 +7889,8 @@ function miGrafDados(){
   if (!todos.length) return null;
   if (!todos.includes(MI.gAte)) MI.gAte = todos[todos.length - 1];
   if (!todos.includes(MI.gDe) || MI.gDe > MI.gAte) MI.gDe = todos[Math.max(0, todos.indexOf(MI.gAte) - 11)];
-  const pers = todos.filter(p => p >= MI.gDe && p <= MI.gAte), bl = MI.gBloco;
-  const doP = p => MI.d.mi.filter(x => x.periodo === p && (!bl || String(x.bloco) === bl));
+  const pers = todos.filter(p => p >= MI.gDe && p <= MI.gAte), bl = MI.gBloco, un = MI.gUn;
+  const doP = p => MI.d.mi.filter(x => x.periodo === p && (!bl || String(x.bloco) === bl) && (!un || miChaveU(x) === un));
   const linhas = pers.map(p => {
     const ls = doP(p), r = MI.d.mir.find(x => x.periodo === p), soma = ls.reduce((s, x) => s + (Number(x.consumo) || 0), 0);
     const valor = ls.reduce((s, x) => s + (Number(x.valor) || 0), 0), conc = r && r.concM3 !== "" && r.concM3 !== undefined ? Number(r.concM3) : null;
@@ -7902,8 +7902,22 @@ function miGrafDados(){
   const ult = [...pers].reverse().find(p => doP(p).length) || MI.gAte, ultLs = doP(ult);
   const faixas = MI_FAIXAS.map(([a, z, rot]) => ({rot, v:ultLs.filter(x => Number(x.consumo) >= a && Number(x.consumo) < z).length}));
   const top = ultLs.slice().sort((a, b) => Number(b.consumo) - Number(a.consumo)).slice(0, 10);
-  return {todos, pers, linhas, blocos, porBloco, ult, ultLs, faixas, top};
+  // um apartamento (23/12/2026): consumo e valor dele período a período, com a média do bloco para comparar
+  let uni = null;
+  if (un) {
+    const ex = MI.d.mi.find(x => miChaveU(x) === un);
+    const lin = pers.map((p, i) => {
+      const x = MI.d.mi.find(y => y.periodo === p && miChaveU(y) === un), doBl = ex ? MI.d.mi.filter(y => y.periodo === p && String(y.bloco) === String(ex.bloco)) : [];
+      return {p, x, c: x ? Number(x.consumo) : null, v: x && x.valor !== "" && x.valor !== undefined ? Number(x.valor) : null,
+        mBl: doBl.length ? doBl.reduce((s, y) => s + (Number(y.consumo) || 0), 0) / doBl.length : null};
+    });
+    const com = lin.filter(l => l.c !== null), tc = com.reduce((s, l) => s + l.c, 0), tv = com.reduce((s, l) => s + (l.v || 0), 0);
+    const maior = com.slice().sort((a, b) => b.c - a.c)[0] || null;
+    uni = {ex, lin, n:com.length, tc, tv, media: com.length ? tc / com.length : null, maior};
+  }
+  return {todos, pers, linhas, blocos, porBloco, ult, ultLs, faixas, top, uni};
 }
+const miRotUn = x => x ? `${miBlocoNome(x.bloco)} · ${x.unidade}` : "";
 const miRotCurto = p => { const [a, m] = String(p).split("-"); return (PP_MESES[+m - 1] || m) + "/" + a.slice(2); };
 // gráfico de colunas (com linhas por cima), no mesmo estilo dos relatórios de consumo
 function miGrafV(o){
@@ -7936,6 +7950,20 @@ function miGrafH(itens, W, un){
 const miLeg = s => `<div class="mi-leg">${s.map(x => `<span><i style="background:${x.cor}"></i>${esc(x.nome)}</span>`).join("")}</div>`;
 function miGrafHtml(G, W){
   const cats = G.pers, Wc = Math.max(280, W), azul = "#2563eb", lar = "#f59e0b", verde = "#10b981";
+  if (G.uni) {
+    const U = G.uni, rot = esc(miRotUn(U.ex));
+    const card = (tit, sub, svg, leg) => `<section class="panel mi-gcard"><h3 class="mi-h">${esc(tit)}</h3>${sub ? `<p class="hint mi-gsub">${sub}</p>` : ""}${leg || ""}<div class="mi-gbox">${svg}</div></section>`;
+    const evu = miGrafV({W:Wc, cats, rot:miRotCurto, un:"m³", eixo:"Consumo (m³)", titulo:"Consumo do apartamento", barras:[{nome:"Consumo", cor:azul, v:U.lin.map(l => l.c)}], linhas:[{nome:"Média do bloco", cor:"#8b5cf6", tracejada:true, v:U.lin.map(l => l.mBl)}]});
+    const vlu = U.lin.some(l => l.v) ? miGrafV({W:Wc, cats, rot:miRotCurto, brl:true, eixo:"Valor", titulo:"Valor do apartamento", barras:[{nome:"Valor", cor:verde, v:U.lin.map(l => l.v)}]}) : "";
+    const kp = (r, v, s) => `<div class="mi-ukpi"><span>${r}</span><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
+    const res = `<section class="panel mi-gcard"><h3 class="mi-h">Resumo do apartamento</h3><p class="hint mi-gsub">${rot} · ${esc(miRotPer(G.pers[0]))} a ${esc(miRotPer(G.pers[G.pers.length - 1]))}</p><div class="mi-ukpis">`
+      + kp("Consumo no período", U.n ? mdF(U.tc, 1) + " m³" : "—", U.n + " de " + G.pers.length + " períodos medidos")
+      + kp("Valor no período", U.tv ? fBRL(U.tv) : "—", U.tv && U.n ? "média " + fBRL(U.tv / U.n) + " por período" : "")
+      + kp("Média por período", U.media !== null ? mdF(U.media, 1) + " m³" : "—", U.media !== null && U.media >= MI_ALTO ? "acima de " + MI_ALTO + " m³" : "")
+      + kp("Maior consumo", U.maior ? mdF(U.maior.c, 1) + " m³" : "—", U.maior ? miRotPer(U.maior.p) : "") + `</div></section>`;
+    return card("Consumo do apartamento", `${rot}, período a período. A linha tracejada é a média das unidades do mesmo bloco.`, evu, miLeg([{nome:"Consumo", cor:azul}, {nome:"Média do bloco", cor:"#8b5cf6"}]))
+      + (vlu ? card("Valor do apartamento", "Valor individualizado de cada período.", vlu, "") : "") + res;
+  }
   const semBloco = !MI.gBloco;
   const ev = miGrafV({W:Wc, cats, rot:miRotCurto, un:"m³", eixo:"Consumo (m³)", titulo:"Evolução do consumo", barras:[{nome:"Soma das unidades", cor:azul, v:G.linhas.map(l => l.n ? l.soma : null)}], linhas: semBloco ? [{nome:"Conta da concessionária", cor:lar, v:G.linhas.map(l => l.conc)}] : []});
   const blc = semBloco && G.porBloco.length > 1 ? miGrafV({W:Wc, cats, rot:miRotCurto, un:"m³", eixo:"Consumo (m³)", titulo:"Consumo por bloco", linhas:G.porBloco.map((b, k) => ({nome:miBlocoNome(b.b), cor:MD_CORES[k % MD_CORES.length], v:b.v}))}) : "";
@@ -7953,6 +7981,12 @@ function miGrafHtml(G, W){
 }
 function miTabelasHtml(G){
   const pc = (a, b) => a === null || b === null || !b ? "—" : `${a - b > 0 ? "+" : ""}${mdF((a - b) / b * 100, 1)}%`;
+  if (G.uni) {
+    const U = G.uni, l = U.lin.slice().reverse();
+    return `<section class="panel mi-gcard mi-gfull"><h3 class="mi-h">${esc(miRotUn(U.ex))} · período a período</h3><div class="tablebox flat"><table><thead><tr><th>Período</th><th class="num hide-s">Leitura anterior</th><th class="num hide-s">Leitura atual</th><th class="num">Consumo</th><th class="num">Valor</th><th class="num">vs. anterior</th><th class="num hide-s">Média do bloco</th></tr></thead><tbody>
+      ${l.map((x, i) => { const ant = U.lin[U.lin.length - 2 - i]; return `<tr${x.c !== null && x.c >= MI_ALTO ? ' class="mi-alerta"' : ""}><td><b>${esc(miRotPer(x.p))}</b>${x.x && x.x.dataFim ? `<span class="sub">${fData(x.x.dataFim)}</span>` : ""}</td><td class="num hide-s">${x.x && x.x.leituraAnt !== "" && x.x.leituraAnt !== undefined ? mdF(x.x.leituraAnt, 2) : "—"}</td><td class="num hide-s">${x.x && x.x.leituraAtual !== "" && x.x.leituraAtual !== undefined ? mdF(x.x.leituraAtual, 2) : "—"}</td><td class="num"><b>${x.c !== null ? mdF(x.c, 1) + " m³" : "—"}</b></td><td class="num">${x.v !== null ? fBRL(x.v) : "—"}</td><td class="num">${ant ? pc(x.c, ant.c) : "—"}</td><td class="num hide-s">${x.mBl !== null ? mdF(x.mBl, 1) + " m³" : "—"}</td></tr>`; }).join("")}
+      <tr class="mi-total"><td><b>Total</b></td><td class="hide-s"></td><td class="hide-s"></td><td class="num"><b>${mdF(U.tc, 1)} m³</b></td><td class="num"><b>${U.tv ? fBRL(U.tv) : "—"}</b></td><td></td><td class="hide-s"></td></tr></tbody></table></div></section>`;
+  }
   const res = `<section class="panel mi-gcard mi-gfull"><h3 class="mi-h">Resumo por período</h3><div class="tablebox flat"><table><thead><tr><th>Período</th><th class="num">Unidades</th><th class="num">Consumo</th><th class="num">Média/unidade</th><th class="num hide-s">Valor</th><th class="num">Conta</th><th class="num hide-s">Conta (R$)</th><th class="num hide-m">Unidades x conta</th><th class="num">${MI_ALTO}+ m³</th></tr></thead><tbody>
     ${G.linhas.slice().reverse().map(l => `<tr><td><b>${esc(miRotPer(l.p))}</b>${l.hist ? `<span class="sub">só histórico</span>` : ""}</td><td class="num">${l.n || "—"}</td><td class="num">${l.n ? mdF(l.soma, 1) + " m³" : "—"}</td><td class="num">${l.media !== null ? mdF(l.media, 2) + " m³" : "—"}</td><td class="num hide-s">${l.valor ? fBRL(l.valor) : "—"}</td><td class="num">${l.conc !== null ? mdF(l.conc, 1) + " m³" : "—"}</td><td class="num hide-s">${l.concValor !== null ? fBRL(l.concValor) : "—"}</td><td class="num hide-m">${pc(l.exista !== null ? l.exista : l.n ? l.soma : null, l.conc)}</td><td class="num">${l.n ? l.altos : "—"}</td></tr>`).join("")}</tbody></table></div></section>`;
   const blc = G.blocos.length ? `<section class="panel mi-gcard mi-gfull"><h3 class="mi-h">Consumo por bloco e período (m³)</h3><div class="tablebox flat"><table><thead><tr><th>Bloco</th>${G.pers.map(p => `<th class="num">${esc(miRotCurto(p))}</th>`).join("")}</tr></thead><tbody>
@@ -7960,6 +7994,7 @@ function miTabelasHtml(G){
   return res + blc;
 }
 function renderMIGraf(box){
+  if (MI.gUn && MI.d && !MI.d.mi.some(x => miChaveU(x) === MI.gUn && (!MI.gBloco || String(x.bloco) === MI.gBloco))) MI.gUn = "";
   const G = miGrafDados();
   if (!G) { box.innerHTML = `<div class="empty">Nenhum relatório da Exista importado ainda.</div>`; return; }
   const op = p => `<option value="${p}">${esc(miRotPer(p))}</option>`;
@@ -7968,6 +8003,10 @@ function renderMIGraf(box){
   const bs = [...new Set(MI.d.mi.map(x => String(x.bloco)))].sort((a, b) => a.localeCompare(b, "pt-BR", {numeric:true}));
   $("#mi-gbloco").innerHTML = `<option value="">Todos os blocos</option>` + bs.map(b => `<option value="${esc(b)}">${esc(miBlocoLongo(b))}</option>`).join("");
   if (!bs.includes(MI.gBloco)) MI.gBloco = ""; $("#mi-gbloco").value = MI.gBloco;
+  const us = [...new Map(MI.d.mi.filter(x => !MI.gBloco || String(x.bloco) === MI.gBloco).map(x => [miChaveU(x), x])).values()]
+    .sort((a, b) => String(a.bloco).localeCompare(String(b.bloco), "pt-BR", {numeric:true}) || String(a.unidade).localeCompare(String(b.unidade), "pt-BR", {numeric:true}));
+  $("#mi-gun").innerHTML = `<option value="">Todos os apartamentos</option>` + us.map(x => `<option value="${esc(miChaveU(x))}">${esc(MI.gBloco ? String(x.unidade) : miRotUn(x))}</option>`).join("");
+  if (!us.some(x => miChaveU(x) === MI.gUn)) MI.gUn = ""; $("#mi-gun").value = MI.gUn;
   box.innerHTML = `<div class="mi-graf" id="mi-graf"></div>`;
   const W = Math.min(820, Math.max(280, ($("#mi-graf").clientWidth || 800) > 900 ? Math.floor(($("#mi-graf").clientWidth - 16) / 2) - 34 : ($("#mi-graf").clientWidth || 340) - 34));
   $("#mi-graf").innerHTML = miGrafHtml(G, W) + miTabelasHtml(G);
@@ -7980,7 +8019,15 @@ function miExcel(){
   try {
     const X = xlsxMini(), cab = {b:true, cor:"FFFFFFFF", fill:"FF1F4E79", wrap:false}, tit = {b:true, wrap:false}, num = {h:"right", num:"#,##0.00"};
     let r = 1;
-    X.cel(r, 1, `Medição individual (Exista) — ${miRotPer(G.pers[0])} a ${miRotPer(G.pers[G.pers.length - 1])}${MI.gBloco ? " · " + miBlocoLongo(MI.gBloco) : ""}`, tit); r += 2;
+    X.cel(r, 1, `Medição individual (Exista) — ${miRotPer(G.pers[0])} a ${miRotPer(G.pers[G.pers.length - 1])}${G.uni ? " · " + miRotUn(G.uni.ex) : MI.gBloco ? " · " + miBlocoLongo(MI.gBloco) : ""}`, tit); r += 2;
+    if (G.uni) {
+      ["Período","Leitura anterior","Leitura atual","Consumo (m³)","Valor (R$)","Média do bloco (m³)"].forEach((c, j) => X.cel(r, j + 1, c, cab)); r++;
+      G.uni.lin.forEach(l => { [miRotPer(l.p), l.x && l.x.leituraAnt !== "" ? Number(l.x.leituraAnt) : "", l.x && l.x.leituraAtual !== "" ? Number(l.x.leituraAtual) : "", l.c !== null ? l.c : "", l.v !== null ? l.v : "", l.mBl !== null ? Math.round(l.mBl * 100) / 100 : ""].forEach((v, j) => X.cel(r, j + 1, v, j ? num : undefined)); r++; });
+      X.cel(r, 1, "Total", tit); X.cel(r, 4, Math.round(G.uni.tc * 100) / 100, num); X.cel(r, 5, Math.round(G.uni.tv * 100) / 100, num);
+      X.col(1, 20); for (let j = 2; j <= 6; j++) X.col(j, 18);
+      mdBaixar(X.gerar("Medicao individual"), `Medicao ${miRotUn(G.uni.ex).replace(/[^\w ·-]/g, "")} - Pier ${hoje()}.xlsx`);
+      registrarTela("exportar_medicao_individual", miRotUn(G.uni.ex)); return;
+    }
     X.cel(r++, 1, "Resumo por período", tit);
     ["Período","Unidades","Consumo (m³)","Média por unidade (m³)","Valor das unidades (R$)","Conta (m³)","Conta (R$)",`Unidades com ${MI_ALTO}+ m³`].forEach((c, j) => X.cel(r, j + 1, c, cab)); r++;
     G.linhas.forEach(l => { [miRotPer(l.p), l.n || "", l.n ? Math.round(l.soma * 100) / 100 : "", l.media !== null ? Math.round(l.media * 100) / 100 : "", l.valor || "", l.conc !== null ? l.conc : "", l.concValor !== null ? l.concValor : "", l.n ? l.altos : ""].forEach((v, j) => X.cel(r, j + 1, v, j ? num : undefined)); r++; });
@@ -8007,8 +8054,9 @@ function miPDF(){
     .cab{border-bottom:3px solid #1f3a56;padding-bottom:6px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:flex-end} h1{font-size:16px;margin:0}
     .mi-gcard{break-inside:avoid;margin:0 0 10px} .mi-h{font-size:13px;background:#1f3a56;color:#fff;padding:5px 7px;margin:12px 0 6px} .mi-gsub,.hint{color:#4b5b6b;font-size:10px;margin:0 0 4px}
     .mi-leg{display:flex;gap:14px;justify-content:center;font-size:10px;color:#4b5b6b;flex-wrap:wrap} .mi-leg i{display:inline-block;width:18px;height:8px;margin-right:4px;border-radius:2px}
+    .mi-ukpis{display:flex;gap:8px} .mi-ukpi{border:1px solid #c9d4df;border-radius:4px;padding:6px 8px;flex:1} .mi-ukpi span,.mi-ukpi small{display:block;color:#4b5b6b;font-size:9px} .mi-ukpi b{display:block;font-size:14px;margin:2px 0}
     svg{display:block;margin:0 auto 6px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #c9d4df;padding:3px 5px;text-align:left} th{background:#eef3f7;font-size:10px} .num{text-align:right} .sub{display:block;color:#5b6b7a;font-size:9px}
-  </style></head><body><div class="cab"><div><h1>PIER RESIDÊNCIAS — MEDIÇÃO INDIVIDUAL DE ÁGUA</h1><div>${esc(miRotPer(G.pers[0]))} a ${esc(miRotPer(G.pers[G.pers.length - 1]))}${MI.gBloco ? " · " + esc(miBlocoLongo(MI.gBloco)) : ""} · relatórios da Exista</div></div><div class="hint">Emitido em ${fData(hoje())} por ${esc(S.nome || "")}</div></div>${corpo}</body></html>`;
+  </style></head><body><div class="cab"><div><h1>PIER RESIDÊNCIAS — MEDIÇÃO INDIVIDUAL DE ÁGUA</h1><div>${esc(miRotPer(G.pers[0]))} a ${esc(miRotPer(G.pers[G.pers.length - 1]))}${G.uni ? " · " + esc(miRotUn(G.uni.ex)) : MI.gBloco ? " · " + esc(miBlocoLongo(MI.gBloco)) : ""} · relatórios da Exista</div></div><div class="hint">Emitido em ${fData(hoje())} por ${esc(S.nome || "")}</div></div>${corpo}</body></html>`;
   let fr = $("#md-print-frame"); if (fr) fr.remove();
   fr = document.createElement("iframe"); fr.id = "md-print-frame"; fr.setAttribute("aria-hidden", "true");
   fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
@@ -8021,6 +8069,7 @@ $("#mi-vistas").addEventListener("click", ev => { const b = ev.target.closest("[
 $("#mi-de").addEventListener("change", e => { MI.gDe = e.target.value; renderMI(); });
 $("#mi-ate").addEventListener("change", e => { MI.gAte = e.target.value; renderMI(); });
 $("#mi-gbloco").addEventListener("change", e => { MI.gBloco = e.target.value; renderMI(); });
+$("#mi-gun").addEventListener("change", e => { MI.gUn = e.target.value; renderMI(); });
 $("#mi-xls").addEventListener("click", miExcel);
 $("#mi-pdf").addEventListener("click", miPDF);
 // ----- importação em lote: arquivos de vários meses, agrupados por período -----
