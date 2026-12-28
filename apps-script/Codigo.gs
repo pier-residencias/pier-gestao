@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-28 Pier Gestão 2.0 — Medição individual: informe de água por unidade (PDF, e-mail e WhatsApp)';
+const VERSAO = '2026-12-28b Pier Gestão 2.0 — Informe de água: régua de posição e página única';
 
 function doGet() {
   TABS = {};
@@ -3238,7 +3238,8 @@ function miInformeDados(todas, bloco, unidade, ate, meses) {
     const tot = apts.reduce((s, x) => s + (Number(x.consumo) || 0), 0), comV = apts.filter(x => x.valor !== '' && x.valor !== undefined && !isNaN(Number(x.valor)));
     return { p, u, n: apts.length, tot, media: apts.length ? tot / apts.length : null, mediaV: comV.length ? comV.reduce((s, x) => s + Number(x.valor), 0) / comV.length : null,
       c: u ? Number(u.consumo) : null, v: u && u.valor !== '' && u.valor !== undefined ? Number(u.valor) : null,
-      pos: u ? apts.filter(x => Number(x.consumo) > Number(u.consumo)).length + 1 : null };
+      pos: u ? apts.filter(x => Number(x.consumo) > Number(u.consumo)).length + 1 : null,
+      min: apts.length ? Math.min(...apts.map(x => Number(x.consumo) || 0)) : null, max: apts.length ? Math.max(...apts.map(x => Number(x.consumo) || 0)) : null };
   });
   const ult = lin[lin.length - 1];
   if (!ult.u) throw falha('A unidade ' + bloco + '/' + unidade + ' não tem medição em ' + ate + '.');
@@ -3255,18 +3256,37 @@ function miInformeHtml(D) {
   const navy = '#12394a', teal = '#0f7d73', azul = '#1b6b86', claro = '#9fd0c8', fundo = '#e8f2f2', cinza = '#5b6b7a';
   const dC = pc(U.c, U.media), dV = pc(U.v, U.mediaV), part = U.tot ? U.c / U.tot * 100 : null, q = Math.max(1, Math.ceil(U.n * 0.25));
   const frase = U.pos <= q ? 'sua unidade ficou entre os 25% que mais consumiram' : U.pos > U.n - q ? 'sua unidade ficou entre os 25% que menos consumiram' : dC !== null && dC > 0 ? 'sua unidade ficou acima da média' : 'sua unidade ficou abaixo da média';
-  const card = (rot, v, sub, extra) => '<td width="33%" style="padding:0 6px;vertical-align:top"><div style="background:' + fundo + ';padding:12px 14px;min-height:74px">'
+  const card = (rot, v, sub, extra) => '<td width="33%" style="padding:0 6px;vertical-align:top"><div style="background:' + fundo + ';padding:10px 14px 8px;min-height:70px">'
     + '<div style="font-size:12px;font-weight:bold;color:' + navy + '">' + rot + '</div>'
-    + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:22px;font-weight:bold;color:' + navy + ';padding:6px 0 4px">' + v + '</td>' + (extra ? '<td align="right" style="font-size:11px;font-weight:bold;color:' + extra[1] + '">' + extra[0] + '</td>' : '') + '</tr></table>'
+    + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:21px;font-weight:bold;color:' + navy + ';padding:4px 0 3px">' + v + '</td>' + (extra ? '<td align="right" style="font-size:11px;font-weight:bold;color:' + extra[1] + '">' + extra[0] + '</td>' : '') + '</tr></table>'
     + '<div style="font-size:12px;color:' + cinza + '">' + sub + '</div></div></td>';
+  // régua da posição: verde (menor consumo) → amarelo → vermelho (maior); o marcador fica no consumo da unidade entre o mínimo e o máximo do mês
+  const regua = (() => {
+    const N = 24, mn = U.min || 0, mx = U.max || 0, fr = mx > mn ? Math.min(1, Math.max(0, (U.c - mn) / (mx - mn))) : 0.5, idx = Math.round(fr * N);
+    const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), mix = (a, b, t) => '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+    const G = hx('#2f9e55'), Y = hx('#f1c232'), R = hx('#d6362d');
+    const corSeg = i => { const t = (i + 0.5) / N; return t < 0.5 ? mix(G, Y, t * 2) : mix(Y, R, (t - 0.5) * 2); };
+    const k = Math.min(idx, N - 1), lado = idx >= N ? 'right' : 'left';
+    const seg = i => '<td style="width:' + (100 / N).toFixed(3) + '%;height:11px;background:' + corSeg(i) + ';font-size:1px;line-height:1px' + (i === k ? ';border-' + lado + ':3px solid ' + navy : '') + '">&nbsp;</td>';
+    let lin2 = ''; for (let i = 0; i < N; i++) lin2 += seg(i);
+    const vazio = c => c > 0 ? '<td colspan="' + c + '" style="font-size:1px;line-height:1px">&nbsp;</td>' : '';
+    const lin1 = lado === 'left' ? vazio(k) + '<td colspan="' + (N - k) + '" style="font-size:9px;line-height:9px;color:' + navy + ';text-align:left;padding:0 0 1px 0;margin-left:-3px"><span style="margin-left:-3px">▼</span></td>'
+      : vazio(N - 1) + '<td style="font-size:9px;line-height:9px;color:' + navy + ';text-align:right;padding:0 0 1px 0">▼</td>';
+    return '<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-top:5px"><tr>' + lin1 + '</tr><tr>' + lin2 + '</tr></table>'
+      + '<table width="100%" cellspacing="0" cellpadding="0" style="margin-top:3px"><tr><td style="font-size:10px;color:' + cinza + '">Mín. ' + f(mn) + ' m³</td><td align="right" style="font-size:10px;color:' + cinza + '">Máx. ' + f(mx) + ' m³</td></tr></table>';
+  })();
+  const cardPos = '<td width="33%" style="padding:0 6px;vertical-align:top"><div style="background:' + fundo + ';padding:10px 14px 8px;min-height:70px">'
+    + '<div style="font-size:12px;font-weight:bold;color:' + navy + '">Posição por consumo</div>'
+    + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:21px;font-weight:bold;color:' + navy + ';padding:4px 0 0;white-space:nowrap">' + U.pos + 'º de ' + U.n + '</td><td align="right" style="font-size:9px;color:' + cinza + ';padding:9px 0 0 6px;white-space:nowrap">Do maior para o menor</td></tr></table>'
+    + regua + '</div></td>';
   // gráfico: colunas da unidade e da média, mês a mês
-  const max = Math.max(1, ...D.lin.map(l => Math.max(l.c || 0, l.media || 0))), H = 120;
+  const max = Math.max(1, ...D.lin.map(l => Math.max(l.c || 0, l.media || 0))), H = 100;
   const barra = (v, c) => '<td valign="bottom" align="center" style="padding:0 3px"><div style="font-size:10px;font-weight:bold;color:' + navy + ';margin-bottom:2px">' + (v === null ? '' : f(v)) + '</div><div style="width:30px;height:' + (v === null ? 0 : Math.max(2, Math.round(v / max * H))) + 'px;background:' + c + '"></div></td>';
   const graf = '<table width="100%" cellspacing="0" cellpadding="0" style="border-bottom:1px solid #b9c6cf"><tr>' + D.lin.map(l => '<td valign="bottom" align="center" style="height:' + (H + 24) + 'px"><table cellspacing="0" cellpadding="0"><tr>' + barra(l.c, azul) + barra(l.media, claro) + '</tr></table></td>').join('') + '</tr></table>'
     + '<table width="100%" cellspacing="0" cellpadding="0"><tr>' + D.lin.map(l => '<td align="center" style="font-size:12px;font-weight:bold;color:' + cinza + ';padding-top:6px">' + mesC(l.p) + '</td>').join('') + '</tr></table>';
   // tabela mês a mês
   const th = (t, bg, al) => '<td style="background:' + bg + ';color:#fff;font-size:11px;padding:5px 6px;text-align:' + (al || 'center') + '">' + t + '</td>';
-  const td = (t, o) => '<td style="padding:6px;font-size:12px;text-align:center;color:' + navy + ';' + (o || '') + '">' + t + '</td>';
+  const td = (t, o) => '<td style="padding:4px 6px;font-size:12px;text-align:center;color:' + navy + ';' + (o || '') + '">' + t + '</td>';
   const com = D.lin.filter(l => l.c !== null), sc = com.reduce((s, l) => s + l.c, 0), sm = com.reduce((s, l) => s + (l.media || 0), 0), st = com.reduce((s, l) => s + (l.tot || 0), 0);
   const comV = D.lin.filter(l => l.v !== null), sv = comV.reduce((s, l) => s + l.v, 0), smv = comV.reduce((s, l) => s + (l.mediaV || 0), 0);
   const linha = (rot, c, m, p, v, mv, neg, bg) => '<tr style="background:' + bg + '">' + td(rot, 'text-align:left;padding-left:10px;' + (neg ? 'font-weight:bold' : '')) + td(f(c), neg) + td(f(m), neg) + td(sp(pc(c, m)), 'font-size:11px;font-weight:bold;color:' + cor(pc(c, m)))
@@ -3292,11 +3312,11 @@ function miInformeHtml(D) {
     + '<table width="100%" cellspacing="0" cellpadding="0" style="margin:0 -6px"><tr>'
     + card('Consumo da unidade', f(U.c) + ' m³', 'Média de ' + f(U.media) + ' m³', dC === null ? null : [sp(dC), cor(dC)])
     + card('Valor individual', U.v === null ? '–' : 'R$ ' + f(U.v), U.mediaV === null ? '' : 'Média de R$ ' + f(U.mediaV))
-    + card('Posição por consumo', U.pos + 'º de ' + U.n, 'Do maior para o menor') + '</tr></table>'
-    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 6px"><tr><td style="font-size:17px;font-weight:bold">' + titPer + ' &nbsp;•&nbsp; m³</td>'
+    + cardPos + '</tr></table>'
+    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin:14px 0 4px"><tr><td style="font-size:16px;font-weight:bold">' + titPer + ' &nbsp;•&nbsp; m³</td>'
     + '<td align="right" style="font-size:12px;color:' + cinza + '"><span style="display:inline-block;width:12px;height:12px;background:' + azul + ';vertical-align:-2px"></span> Sua unidade &nbsp;&nbsp;<span style="display:inline-block;width:12px;height:12px;background:' + claro + ';vertical-align:-2px"></span> Média das ' + U.n + ' unidades</td></tr></table>'
     + graf
-    + '<div style="font-size:17px;font-weight:bold;margin:18px 0 8px">Consumo e valor por mês</div>' + tab
+    + '<div style="font-size:16px;font-weight:bold;margin:14px 0 6px">Consumo e valor por mês</div>' + tab
     + '<table width="100%" cellspacing="0" cellpadding="0" style="margin-top:6px"><tr><td style="font-size:11px;color:' + cinza + '">Participação no consumo dos ' + U.n + ' apartamentos</td><td style="font-size:11px;font-weight:bold;color:#0f7d4f">+ acima da média</td><td style="font-size:11px;font-weight:bold;color:#c0392b">− abaixo da média</td></tr></table>'
     + '<div style="background:' + navy + ';color:#fff;padding:14px 18px;margin:16px 0 14px"><div style="font-size:15px;font-weight:bold">Em ' + mes + ', ' + frase + '</div>'
     + '<div style="font-size:13px;margin-top:6px">O consumo foi ' + (dC === null ? '–' : f(Math.abs(dC)) + '% ' + (dC >= 0 ? 'acima' : 'abaixo')) + ' da média das ' + U.n + ' unidades em ' + mes + '.</div>'

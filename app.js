@@ -8051,6 +8051,58 @@ function miExcel(){
     registrarTela("exportar_medicao_individual", miRotPer(G.pers[G.pers.length - 1]));
   } catch(e){ toast(e.message || "Não foi possível gerar a planilha.", true); }
 }
+// ----- relatório em PDF de verdade (28/12/2026): abre o PDF numa aba nova em vez da janela de impressão -----
+const jsCarregado = {};
+function carregarJs(src){ return jsCarregado[src] || (jsCarregado[src] = new Promise((ok, erro) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => { delete jsCarregado[src]; erro(new Error("Não foi possível carregar o gerador de PDF.")); }; document.head.appendChild(s); })); }
+async function htmlParaPdf(html, nome){
+  const w = window.open("", "_blank");
+  if (w) { try { w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(nome)}</title><body style="font:15px system-ui,sans-serif;color:#334;padding:40px">Gerando o PDF…</body>`); w.document.close(); } catch(e){} }
+  else toast("Gerando o PDF…");
+  let fr;
+  try {
+    await carregarJs("vendor/html2canvas.min.js?v=1.4.1"); await carregarJs("vendor/jspdf.umd.min.js?v=2.5.2");
+    const LARG = 718; // 190 mm a 96 dpi
+    fr = document.createElement("iframe"); fr.setAttribute("aria-hidden", "true");
+    fr.style.cssText = `position:fixed;left:-10000px;top:0;width:${LARG}px;height:1200px;border:0;background:#fff`;
+    document.body.appendChild(fr);
+    const d = fr.contentDocument; d.open(); d.write(html); d.close();
+    d.body.style.margin = "0"; d.body.style.background = "#fff";
+    if (d.fonts && d.fonts.ready) await d.fonts.ready.catch(() => {});
+    await new Promise(r => setTimeout(r, 80));
+    const pdf = new window.jspdf.jsPDF({unit:"mm", format:"a4"}); pdf.setProperties({title:nome});
+    const M = 10, UW = 190, UH = 297 - 2 * M, PX = UW / LARG; let y = M, vazia = true;
+    const blocos = [...d.body.children].filter(el => el.offsetHeight > 0 && getComputedStyle(el).display !== "none");
+    for (const el of blocos) {
+      const cs = getComputedStyle(el), mt = parseFloat(cs.marginTop) * PX, mb = parseFloat(cs.marginBottom) * PX;
+      const cv = await window.html2canvas(el, {scale:2, backgroundColor:"#ffffff", logging:false, windowWidth:LARG});
+      const esc2 = cv.width / el.offsetWidth, hmm = el.offsetHeight * PX, wmm = el.offsetWidth * PX;
+      if (!vazia) y += mt;
+      if (!vazia && y + Math.min(hmm, 60) > M + UH) { pdf.addPage(); y = M; vazia = true; }
+      if (!vazia && hmm <= UH && y + hmm > M + UH) { pdf.addPage(); y = M; vazia = true; }
+      if (y + hmm <= M + UH) { pdf.addImage(cv, "JPEG", M + (el.offsetLeft * PX), y, wmm, hmm, undefined, "FAST"); y += hmm + mb; vazia = false; continue; }
+      // bloco maior que a página: corta nas linhas das tabelas
+      const topo = el.getBoundingClientRect().top;
+      const cortes = [...el.querySelectorAll("tr, .mi-gcard, svg")].map(t => (t.getBoundingClientRect().bottom - topo)).filter(v => v > 0).sort((a, b) => a - b);
+      let ini = 0; const H = el.offsetHeight;
+      while (ini < H - 1) {
+        const cabe = (M + UH - y) / PX; let fim = Math.min(H, ini + cabe);
+        if (fim < H) { const c = cortes.filter(v => v > ini + 20 && v <= fim).pop(); if (c) fim = c; }
+        const sh = Math.round((fim - ini) * esc2), part = document.createElement("canvas"); part.width = cv.width; part.height = Math.max(1, sh);
+        part.getContext("2d").drawImage(cv, 0, Math.round(ini * esc2), cv.width, sh, 0, 0, cv.width, sh);
+        const hseg = (fim - ini) * PX;
+        pdf.addImage(part, "JPEG", M + (el.offsetLeft * PX), y, wmm, hseg, undefined, "FAST"); vazia = false;
+        ini = fim;
+        if (ini < H - 1) { pdf.addPage(); y = M; } else y += hseg;
+      }
+      y += mb;
+    }
+    const url = URL.createObjectURL(pdf.output("blob"));
+    if (w && !w.closed) w.location.href = url;
+    else { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch(e){ if (w && !w.closed) w.close(); toast(e.message || "Não foi possível gerar o PDF.", true); }
+  finally { if (fr) fr.remove(); }
+}
 function miPDF(){
   const G = MI.ultGraf; if (!G) { toast("Não há dados para o relatório.", true); return; }
   registrarTela("imprimir_medicao_individual", miRotPer(G.pers[G.pers.length - 1]));
@@ -8061,14 +8113,9 @@ function miPDF(){
     .mi-gcard{break-inside:avoid;margin:0 0 10px} .mi-h{font-size:13px;background:#1f3a56;color:#fff;padding:5px 7px;margin:12px 0 6px} .mi-gsub,.hint{color:#4b5b6b;font-size:10px;margin:0 0 4px}
     .mi-leg{display:flex;gap:14px;justify-content:center;font-size:10px;color:#4b5b6b;flex-wrap:wrap} .mi-leg i{display:inline-block;width:18px;height:8px;margin-right:4px;border-radius:2px}
     .mi-ukpis{display:flex;gap:8px} .mi-ukpi{border:1px solid #c9d4df;border-radius:4px;padding:6px 8px;flex:1} .mi-ukpi span,.mi-ukpi small{display:block;color:#4b5b6b;font-size:9px} .mi-ukpi b{display:block;font-size:14px;margin:2px 0}
-    svg{display:block;margin:0 auto 6px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #c9d4df;padding:3px 5px;text-align:left} th{background:#eef3f7;font-size:10px} .num{text-align:right} .sub{display:block;color:#5b6b7a;font-size:9px}
+    svg{display:block;margin:0 auto 6px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #c9d4df;padding:3px 5px;text-align:left} th{background:#eef3f7;font-size:10px} .num{text-align:right} .sub{display:block;color:#5b6b7a;font-size:9px} .mi-inf-ac,.mi-inf-ac+.hint{display:none}
   </style></head><body><div class="cab"><div><h1>PIER RESIDÊNCIAS — MEDIÇÃO INDIVIDUAL DE ÁGUA</h1><div>${esc(miRotPer(G.pers[0]))} a ${esc(miRotPer(G.pers[G.pers.length - 1]))}${G.uni ? " · " + esc(miRotUn(G.uni.ex)) : MI.gBloco ? " · " + esc(miBlocoLongo(MI.gBloco)) : ""} · relatórios da Exista</div></div><div class="hint">Emitido em ${fData(hoje())} por ${esc(S.nome || "")}</div></div>${corpo}</body></html>`;
-  let fr = $("#md-print-frame"); if (fr) fr.remove();
-  fr = document.createElement("iframe"); fr.id = "md-print-frame"; fr.setAttribute("aria-hidden", "true");
-  fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  document.body.appendChild(fr);
-  fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
-  setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch(e){ toast("Não foi possível abrir a impressão.", true); } }, 100);
+  htmlParaPdf(html, `Medicao individual - ${G.uni ? miRotUn(G.uni.ex).replace(/[\\/:*?"<>|]/g, "-") + " - " : ""}${miRotPer(G.pers[G.pers.length - 1]).replace("/", "-")}.pdf`);
   return html;
 }
 $("#mi-vistas").addEventListener("click", ev => { const b = ev.target.closest("[data-v]"); if (b && b.dataset.v !== MI.vista) { MI.vista = b.dataset.v; renderMI(); } });
@@ -9028,12 +9075,7 @@ function mdPDF(){
     ${corpo}
     <p class="nota">Consumo calculado pela diferença entre as leituras dos relógios; quando há dias sem leitura, o consumo é dividido igualmente entre eles. Valores em R$ conforme as contas lançadas.</p>
   </body></html>`;
-  let fr = $("#md-print-frame"); if (fr) fr.remove();
-  fr = document.createElement("iframe"); fr.id = "md-print-frame"; fr.setAttribute("aria-hidden", "true");
-  fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  document.body.appendChild(fr);
-  fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
-  setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch(e){ toast("Não foi possível abrir a impressão.", true); } }, 100);
+  htmlParaPdf(html, `Relatorio de medicoes - Pier ${hoje()}.pdf`);
   return html;
 }
 
