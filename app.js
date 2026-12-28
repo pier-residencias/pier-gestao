@@ -7736,7 +7736,7 @@ async function carregarMed(forcar){
 }
 function renderMedTudo(){ renderMedLanc(); renderMedidores(); renderMedRel(); renderMI(); }
 // ---------- Medição individual (Exista): consumo de água por unidade, alertas e conferência com a concessionária ----------
-const MI = { d:null, erro:"", carregando:false, em:0, per:"", bloco:"", q:"", f:"", ord:"", vista:"periodo", gDe:"", gAte:"", gBloco:"", gUn:"" };
+const MI = { d:null, erro:"", carregando:false, em:0, per:"", bloco:"", q:"", f:"", ord:"", vista:"periodo", gDe:"", gAte:"", gBloco:"", gUn:"", gJan:"12" };
 const MI_ALTO = 40;            // a Exista destaca as unidades com 40 m³ ou mais
 const MI_MESES = ["janeiro","fevereiro","marco","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 const miPode = () => can("med_ver") || can("med_lancar") || can("un_ver") || can("un_editar");
@@ -7818,7 +7818,7 @@ function renderMI(){
     + (vis.length ? vis.map(x => { const a = an.get(x.id); return `<tr class="click ${a.alerta ? "mi-alerta" : ""}" data-mi-u="${esc(x.id)}" tabindex="0"><td>${esc(miBlocoRot(x.bloco))}</td><td><b>${esc(x.unidade)}</b></td><td class="hide-s num">${x.leituraAnt !== "" ? mdF(x.leituraAnt, 2) : "—"}</td><td class="hide-s num">${x.leituraAtual !== "" ? mdF(x.leituraAtual, 2) : "—"}</td><td class="num"><b>${mdF(x.consumo, 2)} m³</b></td><td class="hide-m num">${a.media !== null ? mdF(a.media, 2) + " m³" : "—"}</td><td class="num">${x.valor !== "" ? fBRL(x.valor) : "—"}</td><td>${pill(a)}</td></tr>`; }).join("")
       : `<tr><td colspan="8"><div class="empty">Nenhuma unidade com esses filtros.</div></td></tr>`)
     + `</tbody></table></div>`;
-  h += can("med_lancar") ? `<p class="hint mi-rod"><button type="button" class="link" id="mi-email">✉ Enviar o relatório de ${esc(miRotPer(MI.per))} por e-mail</button> · Importou o período errado? <button type="button" class="link" id="mi-excluir">Excluir ${esc(miRotPer(MI.per))}</button></p>` : "";
+  h += can("med_lancar") ? `<p class="hint mi-rod"><button type="button" class="link" id="mi-inf-todas">📄 Informes de ${esc(miRotPer(MI.per))} para todas as unidades</button> · <button type="button" class="link" id="mi-email">✉ Enviar o relatório de ${esc(miRotPer(MI.per))} por e-mail</button> · Importou o período errado? <button type="button" class="link" id="mi-excluir">Excluir ${esc(miRotPer(MI.per))}</button></p>` : "";
   box.innerHTML = h;
 }
 // conferência: conta da concessionária x soma da Exista x hidrômetros de água da área comum (Central de medições)
@@ -7860,8 +7860,9 @@ function miAbrirUnidade(id){
     <div class="tablebox flat"><table><thead><tr><th>Período</th><th class="num">Leitura atual</th><th class="num">Consumo</th><th class="num">Valor</th>${can("med_lancar") ? "<th></th>" : ""}</tr></thead><tbody>
       ${hs.slice().reverse().map(y => `<tr><td>${esc(miRotPer(y.periodo))}${y.dataFim ? `<span class="sub">${fData(y.dataFim)}</span>` : ""}</td><td class="num">${y.leituraAtual !== "" && y.leituraAtual !== undefined ? mdF(y.leituraAtual, 2) : "—"}</td><td class="num"><b>${mdF(y.consumo, 2)} m³</b></td><td class="num">${y.valor !== "" && y.valor !== undefined ? fBRL(y.valor) : "—"}</td>${can("med_lancar") ? `<td class="md-ac"><button type="button" class="btn small danger" data-mi-dl="${esc(y.id)}" title="Excluir este lançamento">Excluir</button></td>` : ""}</tr>`).join("")}
     </tbody></table></div>
-    <div class="actions"><button class="btn" type="button" id="mi-u-x">Fechar</button><span class="hint" id="mi-u-msg"></span></div>`;
+    <div class="actions"><button class="btn primary" type="button" id="mi-u-inf">📄 Informe da unidade</button><button class="btn" type="button" id="mi-u-x">Fechar</button><span class="hint" id="mi-u-msg"></span></div>`;
   $("#modal").hidden = false; $("#mi-u-x").onclick = fecharModal; $("#mi-u-x").focus();
+  $("#mi-u-inf").onclick = () => miInformeVer({bloco:x.bloco, unidade:x.unidade, ate:x.periodo, meses:6});
   $("#modal-box").onclick = e => {
     const b = e.target.closest("[data-mi-dl]"); if (!b) return;
     if (!b.dataset.conf) { b.dataset.conf = "1"; b.textContent = "Confirmar"; $("#mi-u-msg").className = "hint err"; $("#mi-u-msg").textContent = "Clique em Confirmar para excluir este lançamento."; return; }
@@ -7887,6 +7888,8 @@ function miTodosPeriodos(){ return [...new Set(MI.d.mi.map(x => x.periodo).conca
 function miGrafDados(){
   const todos = miTodosPeriodos();
   if (!todos.length) return null;
+  // atalhos de período (28/12/2026): último mês, 3, 6 ou 12 meses até o mais recente; "Período detalhado" usa De/Até
+  if (MI.gJan) { MI.gAte = todos[todos.length - 1]; MI.gDe = todos[Math.max(0, todos.length - Number(MI.gJan))]; }
   if (!todos.includes(MI.gAte)) MI.gAte = todos[todos.length - 1];
   if (!todos.includes(MI.gDe) || MI.gDe > MI.gAte) MI.gDe = todos[Math.max(0, todos.indexOf(MI.gAte) - 11)];
   const pers = todos.filter(p => p >= MI.gDe && p <= MI.gAte), bl = MI.gBloco, un = MI.gUn;
@@ -7960,7 +7963,9 @@ function miGrafHtml(G, W){
       + kp("Consumo no período", U.n ? mdF(U.tc, 1) + " m³" : "—", U.n + " de " + G.pers.length + " períodos medidos")
       + kp("Valor no período", U.tv ? fBRL(U.tv) : "—", U.tv && U.n ? "média " + fBRL(U.tv / U.n) + " por período" : "")
       + kp("Média por período", U.media !== null ? mdF(U.media, 1) + " m³" : "—", U.media !== null && U.media >= MI_ALTO ? "acima de " + MI_ALTO + " m³" : "")
-      + kp("Maior consumo", U.maior ? mdF(U.maior.c, 1) + " m³" : "—", U.maior ? miRotPer(U.maior.p) : "") + `</div></section>`;
+      + kp("Maior consumo", U.maior ? mdF(U.maior.c, 1) + " m³" : "—", U.maior ? miRotPer(U.maior.p) : "") + `</div>`
+      + (U.lin[U.lin.length - 1].c !== null ? `<div class="actions mi-inf-ac"><button type="button" class="btn primary" data-mi-inf="ver">📄 Informe da unidade</button><button type="button" class="btn" data-mi-inf="wpp">WhatsApp</button>${can("med_lancar") ? `<button type="button" class="btn" data-mi-inf="email">✉ E-mail</button>` : ""}</div><p class="hint">Informe de ${esc(miRotPer(G.pers[G.pers.length - 1]))} com ${G.pers.length === 1 ? "o mês" : "os " + G.pers.length + " meses"} escolhidos no filtro.</p>` : `<p class="hint">Sem medição em ${esc(miRotPer(G.pers[G.pers.length - 1]))}: escolha outro período para gerar o informe.</p>`)
+      + `</section>`;
     return card("Consumo do apartamento", `${rot}, período a período. A linha tracejada é a média das unidades do mesmo bloco.`, evu, miLeg([{nome:"Consumo", cor:azul}, {nome:"Média do bloco", cor:"#8b5cf6"}]))
       + (vlu ? card("Valor do apartamento", "Valor individualizado de cada período.", vlu, "") : "") + res;
   }
@@ -8000,6 +8005,7 @@ function renderMIGraf(box){
   const op = p => `<option value="${p}">${esc(miRotPer(p))}</option>`;
   $("#mi-de").innerHTML = G.todos.map(op).join(""); $("#mi-de").value = MI.gDe;
   $("#mi-ate").innerHTML = G.todos.map(op).join(""); $("#mi-ate").value = MI.gAte;
+  $("#mi-gjan").value = MI.gJan;
   const bs = [...new Set(MI.d.mi.map(x => String(x.bloco)))].sort((a, b) => a.localeCompare(b, "pt-BR", {numeric:true}));
   $("#mi-gbloco").innerHTML = `<option value="">Todos os blocos</option>` + bs.map(b => `<option value="${esc(b)}">${esc(miBlocoLongo(b))}</option>`).join("");
   if (!bs.includes(MI.gBloco)) MI.gBloco = ""; $("#mi-gbloco").value = MI.gBloco;
@@ -8066,10 +8072,78 @@ function miPDF(){
   return html;
 }
 $("#mi-vistas").addEventListener("click", ev => { const b = ev.target.closest("[data-v]"); if (b && b.dataset.v !== MI.vista) { MI.vista = b.dataset.v; renderMI(); } });
-$("#mi-de").addEventListener("change", e => { MI.gDe = e.target.value; renderMI(); });
-$("#mi-ate").addEventListener("change", e => { MI.gAte = e.target.value; renderMI(); });
+$("#mi-de").addEventListener("change", e => { MI.gDe = e.target.value; MI.gJan = ""; renderMI(); });
+$("#mi-ate").addEventListener("change", e => { MI.gAte = e.target.value; MI.gJan = ""; renderMI(); });
+$("#mi-gjan").addEventListener("change", e => { MI.gJan = e.target.value; renderMI(); });
 $("#mi-gbloco").addEventListener("change", e => { MI.gBloco = e.target.value; renderMI(); });
 $("#mi-gun").addEventListener("change", e => { MI.gUn = e.target.value; renderMI(); });
+// ----- informe individual de água (28/12/2026): ver, baixar PDF, WhatsApp e e-mail -----
+function miInfAlvo(){ const G = MI.ultGraf; if (!G || !G.uni || !G.uni.ex) return null; return {bloco:G.uni.ex.bloco, unidade:G.uni.ex.unidade, ate:G.pers[G.pers.length - 1], meses:G.pers.length}; }
+$("#mi-corpo").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-mi-inf]"); if (!b) return; const a = miInfAlvo(); if (!a) return;
+  if (b.dataset.miInf === "ver") miInformeVer(a); else if (b.dataset.miInf === "wpp") miInformeWpp(a, b); else miInformeEmail(a, b);
+});
+function miBaixarPdf(b64, nome){
+  const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([u8], {type:"application/pdf"})); a.download = nome;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+const miFoneWa = f => { const n = String(f || "").replace(/\D/g, ""); return n.length < 10 ? "" : n.length <= 11 ? "55" + n : n; };
+async function miInformeVer(a){
+  $("#modal-box").innerHTML = `<h3>Informe da unidade ${esc(a.bloco)}/${esc(a.unidade)}</h3><p class="hint">${esc(miRotPer(a.ate))} · gerando…</p>`;
+  $("#modal").hidden = false; $("#modal-box").classList.add("largo");
+  let r; try { r = await api("miInforme", a, {soLer:true}); } catch(e){ $("#modal-box").innerHTML = `<h3>Informe</h3><p class="msg err">${esc(e.message)}</p><div class="actions"><button class="btn" type="button" id="mi-inf-x">Fechar</button></div>`; $("#mi-inf-x").onclick = fecharModal; return; }
+  const d = r.destino || {};
+  $("#modal-box").innerHTML = `<h3>Informe da unidade ${esc(a.bloco)}/${esc(a.unidade)}</h3>
+    <p class="hint">${esc(miRotPer(a.ate))} · ${a.meses === 1 ? "só o mês" : a.meses + " meses"} · para: ${d.email || d.telefone ? `<b>${esc(d.nome || "")}</b>${d.email ? " · " + esc(d.email) : ""}${d.telefone ? " · " + esc(d.telefone) : ""}` : `<span class="err">${esc(d.motivo || "sem contato no cadastro")}</span>`}</p>
+    <iframe class="mi-inf-frame" title="Informe da unidade" sandbox=""></iframe>
+    <div class="actions"><button class="btn primary" type="button" id="mi-inf-pdf">Baixar PDF</button><button class="btn" type="button" id="mi-inf-wpp">WhatsApp</button>${can("med_lancar") ? `<button class="btn" type="button" id="mi-inf-mail">✉ Enviar por e-mail</button>` : ""}<button class="btn" type="button" id="mi-inf-x">Fechar</button><span class="hint" id="mi-inf-msg"></span></div>`;
+  $(".mi-inf-frame").srcdoc = r.html;
+  $("#mi-inf-x").onclick = fecharModal;
+  $("#mi-inf-pdf").onclick = () => miInformePdf(a, $("#mi-inf-pdf"));
+  $("#mi-inf-wpp").onclick = () => miInformeWpp(a, $("#mi-inf-wpp"));
+  if ($("#mi-inf-mail")) $("#mi-inf-mail").onclick = () => miInformeEmail(a, $("#mi-inf-mail"));
+}
+async function miInformePdf(a, b){
+  const t = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+  try { const r = await api("miInforme", Object.assign({pdf:true}, a), {soLer:true}); miBaixarPdf(r.pdf, r.arquivo); return r; }
+  catch(e){ toast(e.message, true); return null; } finally { b.disabled = false; b.textContent = t; }
+}
+async function miInformeWpp(a, b){
+  const r = await miInformePdf(a, b); if (!r) return;
+  const n = miFoneWa((r.destino || {}).telefone);
+  window.open((n ? "https://wa.me/" + n : "https://wa.me/") + "?text=" + encodeURIComponent(r.resumo), "_blank", "noopener");
+  toast(n ? "PDF baixado: anexe na conversa do WhatsApp." : "Sem telefone no cadastro: escolha o contato no WhatsApp e anexe o PDF baixado.");
+}
+function miInformeEmail(a, b){
+  if (!confirm(`Enviar o informe da unidade ${a.bloco}/${a.unidade} (${miRotPer(a.ate)}) por e-mail para quem mora?`)) return;
+  enviar(b, $("#mi-inf-msg") || null, "miInformeEnviar", a, r => toast((r.informe && r.informe.semEmail && r.informe.semEmail.length) ? "Sem e-mail no cadastro: " + r.informe.semEmail.join(", ") : r.msg));
+}
+async function miInformesTodas(per){
+  $("#modal-box").innerHTML = `<h3>Informes de ${esc(miRotPer(per))}</h3><p class="hint">Carregando…</p>`; $("#modal").hidden = false;
+  let st = {enviados:0, semEmail:0, total:0}; try { st = await api("miInformeStatus", {ate:per}, {soLer:true}); } catch(e){}
+  $("#modal-box").innerHTML = `<h3>Informes de água · ${esc(miRotPer(per))}</h3>
+    <p>Cada apartamento recebe por e-mail o informe no modelo da Administração (PDF em anexo), mandado para <b>quem mora</b>: o inquilino se a unidade estiver alugada, senão o proprietário. A Náutica fica de fora.</p>
+    <div class="field"><label for="mi-it-jan">Meses no informe</label><select class="input" id="mi-it-jan"><option value="1">Só ${esc(miRotPer(per))}</option><option value="3">3 meses</option><option value="6" selected>6 meses</option><option value="12">12 meses</option></select></div>
+    <p class="hint" id="mi-it-st">${st.total} apartamentos · ${st.enviados} já enviados${st.semEmail ? " · " + st.semEmail + " sem e-mail" : ""}.</p>
+    <p class="hint">O Google limita os e-mails por dia: se a cota acabar, o envio para e continua de onde parou no dia seguinte (é só clicar de novo). Para o WhatsApp, abra a unidade e use o botão WhatsApp.</p>
+    <div class="actions"><button class="btn primary" type="button" id="mi-it-ok">${st.enviados ? "Continuar o envio" : "Enviar a todas"}</button><button class="btn" type="button" id="mi-it-x">Fechar</button><span class="hint" id="mi-it-msg"></span></div><div id="mi-it-sem"></div>`;
+  $("#mi-it-x").onclick = fecharModal;
+  $("#mi-it-ok").onclick = async () => {
+    const b = $("#mi-it-ok"); b.disabled = true; let tot = 0, sem = [];
+    try {
+      for (let volta = 0; volta < 20; volta++) {
+        $("#mi-it-msg").className = "hint"; $("#mi-it-msg").textContent = `Enviando… ${tot} enviado${tot === 1 ? "" : "s"} nesta vez`;
+        const r = await api("miInformeEnviar", {ate:per, meses:Number($("#mi-it-jan").value)}); const x = r.informe || {};
+        tot += x.enviados || 0; sem = sem.concat(x.semEmail || []);
+        if (x.parou === "cota") { $("#mi-it-msg").textContent = `${tot} enviados. Acabou a cota de e-mails do Google por hoje; faltam ${x.faltam}. Continue amanhã.`; break; }
+        if (!x.faltam) { $("#mi-it-msg").className = "hint ok"; $("#mi-it-msg").textContent = `Pronto: ${tot} informe${tot === 1 ? "" : "s"} enviado${tot === 1 ? "" : "s"} nesta vez.`; break; }
+      }
+    } catch(e){ $("#mi-it-msg").className = "hint err"; $("#mi-it-msg").textContent = e.message; }
+    if (sem.length) $("#mi-it-sem").innerHTML = `<p class="msg warn"><b>Sem e-mail no cadastro (${sem.length}):</b> ${esc(sem.join(" · "))}. Use o WhatsApp para essas unidades ou cadastre o e-mail em Unidades.</p>`;
+    b.disabled = false; b.textContent = "Continuar o envio";
+  };
+}
 $("#mi-xls").addEventListener("click", miExcel);
 $("#mi-pdf").addEventListener("click", miPDF);
 // ----- importação em lote: arquivos de vários meses, agrupados por período -----
@@ -8347,6 +8421,7 @@ $("#mi-corpo").addEventListener("click", e => {
   const u = e.target.closest("[data-mi-u]"); if (u) { miAbrirUnidade(u.dataset.miU); return; }
   // card Alertas (12/12/2026): um clique mostra só as unidades em alerta; outro volta para todas
   if (e.target.closest("[data-mi-alertas]")) { MI.f = MI.f === "alertas" ? "" : "alertas"; $("#mi-filtro").value = MI.f; renderMI(); const t = $("#mi-corpo .mi-tab"); if (t && MI.f) t.scrollIntoView({block:"start", behavior:"smooth"}); return; }
+  if (e.target.id === "mi-inf-todas") { miInformesTodas(MI.per); return; }
   if (e.target.id === "mi-email") {
     const per = MI.per;
     $("#modal-box").innerHTML = `<h3>Enviar o relatório de medições</h3><p>O resumo de <b>${esc(miRotPer(per))}</b> (alertas, consumo por bloco, maiores consumos e área comum), com a planilha do período em anexo, vai para você, para a Gerência e para o Síndico.</p><p class="hint">Na primeira importação de cada mês ele já sai sozinho; use aqui para reenviar.</p><div class="actions"><button class="btn primary" type="button" id="mi-em-ok">Enviar</button><button class="btn" type="button" id="mi-em-x">Cancelar</button><span class="hint" id="mi-em-msg"></span></div>`;

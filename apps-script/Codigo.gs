@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-17 Pier Gestão 2.0 — Limpeza: a equipe da Limpeza pode atualizar o estoque';
+const VERSAO = '2026-12-28 Pier Gestão 2.0 — Medição individual: informe de água por unidade (PDF, e-mail e WhatsApp)';
 
 function doGet() {
   TABS = {};
@@ -557,6 +557,8 @@ function doPost(e) {
     if (req.acao === 'arqVerificar') return json(Object.assign(base, { iguais: arqVerificar(req.hashes) }));
     if (req.acao === 'medicoes') { medExigir(conta, false); return json(Object.assign(base, medLista())); }
     if (req.acao === 'medContaPdf') { medExigir(conta, false); return json(Object.assign(base, { pdf: medContaPdf(req) })); }
+    if (req.acao === 'miInforme') { medExigir(conta, false); return json(Object.assign(base, miInforme(req))); }
+    if (req.acao === 'miInformeStatus') { medExigir(conta, false); return json(Object.assign(base, miInformeStatus(String(req.ate || '')))); }
     if (req.acao === 'miLista') { algum(['med_ver', 'med_lancar', 'un_ver', 'un_editar']); return json(Object.assign(base, miLista())); }
     if (req.acao === 'rondaPontoConsultar') { rondaExigir(conta, false); const p = rondaQrPontos().find(p => p.token === texto(req.codigo,80) && rondaQrAtivo(p)); if (!p) throw falha('QR inválido, inativo ou substituído.'); return json(Object.assign(base, {pontoQr: rondaQrLista(conta).pontosQr.find(x => x.id === p.id)})); }
     if (req.acao === 'rondaPontos') return json(Object.assign(base, rondaQrLista(conta)));
@@ -646,6 +648,7 @@ function doPost(e) {
         case 'medImportar': medExigir(conta, true); msg = medImportar(req, conta); extra.med = true; extra.semDados = true; break;
         case 'miImportar': medExigir(conta, true); msg = miImportar(req, conta); extra.mi = true; extra.semDados = true; break;
         case 'miEnviarRelatorio': medExigir(conta, true); msg = miEnviarRelatorio(String(req.periodo || ''), conta, false).trim(); extra.semDados = true; break;
+        case 'miInformeEnviar': medExigir(conta, true); extra.informe = miInformeEnviar(req, conta); msg = extra.informe.msg; extra.semDados = true; break;
         case 'miExcluir': medExigir(conta, true); msg = miExcluir(req, conta); extra.mi = true; extra.semDados = true; break;
         case 'miBlocos': medExigir(conta, true); msg = miSalvarBlocos(req); extra.mi = true; extra.semDados = true; break;
         case 'rondaPontoSalvar': msg = rondaQrSalvar(req, conta); extra.semDados = true; break;
@@ -3220,6 +3223,149 @@ function miEnviarRelatorio(periodo, conta, auto) {
   return ' Relatório enviado por e-mail para ' + dest.length + ' pessoa' + (dest.length === 1 ? '' : 's') + '.';
 }
 
+// ---------- informe individual de água (28/12/2026) ----------
+// Um PDF por apartamento, no modelo do informe mensal da Administração: consumo e valor da unidade x média dos apartamentos,
+// posição no mês, participação e os últimos meses. A Náutica fica fora da média e da posição.
+const MI_MES_NOME = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const miChaveUn = x => String(x.bloco).trim().toLowerCase() + '|' + String(x.unidade).trim().toLowerCase();
+const miEhNautica = x => /n[aá]utica/i.test(String(x.unidade || '') + ' ' + String(x.bloco || '')) || !String(x.bloco || '').trim() || String(x.bloco).trim() === '0';
+function miInformeDados(todas, bloco, unidade, ate, meses) {
+  const k = String(bloco).trim().toLowerCase() + '|' + String(unidade).trim().toLowerCase();
+  const pers = [...new Set(todas.map(x => x.periodo))].filter(p => p && p <= ate).sort().slice(-Math.max(1, Math.min(24, Number(meses) || 6)));
+  if (!pers.length || pers[pers.length - 1] !== ate) throw falha('Não há medição importada para ' + ate + '.');
+  const lin = pers.map(p => {
+    const apts = todas.filter(x => x.periodo === p && !miEhNautica(x)), u = todas.find(x => x.periodo === p && miChaveUn(x) === k) || null;
+    const tot = apts.reduce((s, x) => s + (Number(x.consumo) || 0), 0), comV = apts.filter(x => x.valor !== '' && x.valor !== undefined && !isNaN(Number(x.valor)));
+    return { p, u, n: apts.length, tot, media: apts.length ? tot / apts.length : null, mediaV: comV.length ? comV.reduce((s, x) => s + Number(x.valor), 0) / comV.length : null,
+      c: u ? Number(u.consumo) : null, v: u && u.valor !== '' && u.valor !== undefined ? Number(u.valor) : null,
+      pos: u ? apts.filter(x => Number(x.consumo) > Number(u.consumo)).length + 1 : null };
+  });
+  const ult = lin[lin.length - 1];
+  if (!ult.u) throw falha('A unidade ' + bloco + '/' + unidade + ' não tem medição em ' + ate + '.');
+  return { k, bloco: String(bloco).trim(), unidade: String(unidade).trim(), lin, ult, pers };
+}
+function miInformeHtml(D) {
+  const f = (n, d) => n === null || n === undefined || isNaN(n) ? '–' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d === undefined ? 2 : d, maximumFractionDigits: d === undefined ? 2 : d });
+  const pc = (a, b) => a === null || b === null || !b ? null : (a - b) / b * 100;
+  const sp = v => v === null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v)) + '%';
+  const cor = v => v === null ? '#5b6b7a' : v > 0 ? '#0f7d4f' : '#c0392b';
+  const mesC = p => { const n = MI_MES_NOME[+p.slice(5, 7) - 1]; return n.charAt(0).toUpperCase() + n.slice(1, 3); };
+  const mesL = p => { const n = MI_MES_NOME[+p.slice(5, 7) - 1]; return n.charAt(0).toUpperCase() + n.slice(1); };
+  const U = D.ult, mes = mesL(U.p).toLowerCase(), ano = U.p.slice(0, 4), un = D.bloco + '/' + D.unidade;
+  const navy = '#12394a', teal = '#0f7d73', azul = '#1b6b86', claro = '#9fd0c8', fundo = '#e8f2f2', cinza = '#5b6b7a';
+  const dC = pc(U.c, U.media), dV = pc(U.v, U.mediaV), part = U.tot ? U.c / U.tot * 100 : null, q = Math.max(1, Math.ceil(U.n * 0.25));
+  const frase = U.pos <= q ? 'sua unidade ficou entre os 25% que mais consumiram' : U.pos > U.n - q ? 'sua unidade ficou entre os 25% que menos consumiram' : dC !== null && dC > 0 ? 'sua unidade ficou acima da média' : 'sua unidade ficou abaixo da média';
+  const card = (rot, v, sub, extra) => '<td width="33%" style="padding:0 6px;vertical-align:top"><div style="background:' + fundo + ';padding:12px 14px;min-height:74px">'
+    + '<div style="font-size:12px;font-weight:bold;color:' + navy + '">' + rot + '</div>'
+    + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:22px;font-weight:bold;color:' + navy + ';padding:6px 0 4px">' + v + '</td>' + (extra ? '<td align="right" style="font-size:11px;font-weight:bold;color:' + extra[1] + '">' + extra[0] + '</td>' : '') + '</tr></table>'
+    + '<div style="font-size:12px;color:' + cinza + '">' + sub + '</div></div></td>';
+  // gráfico: colunas da unidade e da média, mês a mês
+  const max = Math.max(1, ...D.lin.map(l => Math.max(l.c || 0, l.media || 0))), H = 120;
+  const barra = (v, c) => '<td valign="bottom" align="center" style="padding:0 3px"><div style="font-size:10px;font-weight:bold;color:' + navy + ';margin-bottom:2px">' + (v === null ? '' : f(v)) + '</div><div style="width:30px;height:' + (v === null ? 0 : Math.max(2, Math.round(v / max * H))) + 'px;background:' + c + '"></div></td>';
+  const graf = '<table width="100%" cellspacing="0" cellpadding="0" style="border-bottom:1px solid #b9c6cf"><tr>' + D.lin.map(l => '<td valign="bottom" align="center" style="height:' + (H + 24) + 'px"><table cellspacing="0" cellpadding="0"><tr>' + barra(l.c, azul) + barra(l.media, claro) + '</tr></table></td>').join('') + '</tr></table>'
+    + '<table width="100%" cellspacing="0" cellpadding="0"><tr>' + D.lin.map(l => '<td align="center" style="font-size:12px;font-weight:bold;color:' + cinza + ';padding-top:6px">' + mesC(l.p) + '</td>').join('') + '</tr></table>';
+  // tabela mês a mês
+  const th = (t, bg, al) => '<td style="background:' + bg + ';color:#fff;font-size:11px;padding:5px 6px;text-align:' + (al || 'center') + '">' + t + '</td>';
+  const td = (t, o) => '<td style="padding:6px;font-size:12px;text-align:center;color:' + navy + ';' + (o || '') + '">' + t + '</td>';
+  const com = D.lin.filter(l => l.c !== null), sc = com.reduce((s, l) => s + l.c, 0), sm = com.reduce((s, l) => s + (l.media || 0), 0), st = com.reduce((s, l) => s + (l.tot || 0), 0);
+  const comV = D.lin.filter(l => l.v !== null), sv = comV.reduce((s, l) => s + l.v, 0), smv = comV.reduce((s, l) => s + (l.mediaV || 0), 0);
+  const linha = (rot, c, m, p, v, mv, neg, bg) => '<tr style="background:' + bg + '">' + td(rot, 'text-align:left;padding-left:10px;' + (neg ? 'font-weight:bold' : '')) + td(f(c), neg) + td(f(m), neg) + td(sp(pc(c, m)), 'font-size:11px;font-weight:bold;color:' + cor(pc(c, m)))
+    + td(p === null ? '–' : f(p) + '%', (neg || '') + 'border-right:1px solid #b9c6cf') + td(f(v), neg) + td(f(mv), neg) + td(sp(pc(v, mv)), 'font-size:11px;font-weight:bold;color:' + cor(pc(v, mv))) + '</tr>';
+  const tab = '<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse">'
+    + '<tr><td rowspan="2" style="background:' + navy + ';color:#fff;font-weight:bold;font-size:13px;padding:6px 10px">Mês</td><td colspan="4" style="background:' + azul + ';color:#fff;font-weight:bold;font-size:13px;text-align:center;padding:6px">Consumo (m³)</td><td colspan="3" style="background:' + teal + ';color:#fff;font-weight:bold;font-size:13px;text-align:center;padding:6px">Valores (R$)</td></tr>'
+    + '<tr>' + th('Unidade', azul) + th('Média (' + U.n + ')', azul) + th('Diferença', azul) + th('Participação', azul) + th('Unidade', teal) + th('Média (' + U.n + ')', teal) + th('Diferença', teal) + '</tr>'
+    + D.lin.map((l, i) => linha(mesC(l.p), l.c, l.media, l.c !== null && l.tot ? l.c / l.tot * 100 : null, l.v, l.mediaV, l.p === U.p ? 'font-weight:bold;' : '', i % 2 ? '#ffffff' : '#eef5f5')).join('')
+    + linha('Média mensal', com.length ? sc / com.length : null, com.length ? sm / com.length : null, null, comV.length ? sv / comV.length : null, comV.length ? smv / comV.length : null, 'font-weight:bold;', '#dcebea')
+    + linha('Total', sc, sm, st ? sc / st * 100 : null, comV.length ? sv : null, comV.length ? smv : null, 'font-weight:bold;', '#dcebea')
+    + '</table>';
+  const leit = D.lin.map(l => l.u).filter(Boolean), ini = leit.map(x => x.dataIni).filter(Boolean).sort()[0], fim = leit.map(x => x.dataFim).filter(Boolean).sort().pop();
+  const dt = s => s ? String(s).slice(8, 10) + '/' + String(s).slice(5, 7) + (String(s).slice(0, 4) === ano ? '' : '/' + String(s).slice(0, 4)) : '';
+  const titPer = D.lin.length > 1 ? mesL(D.lin[0].p) + ' a ' + mesL(U.p).toLowerCase() : mesL(U.p);
+  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Informe ' + un + '</title><style>@page{size:A4;margin:10mm}body{margin:0}</style></head>'
+    + '<body style="margin:0;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:' + navy + '"><div style="max-width:760px;margin:0 auto;background:#ffffff">'
+    + '<div style="background:' + navy + ';color:#fff;padding:18px 24px 14px;border-bottom:6px solid ' + teal + '"><table width="100%" cellspacing="0" cellpadding="0">'
+    + '<tr><td style="font-size:13px;font-weight:bold;letter-spacing:.5px">PIER &nbsp;|&nbsp; RESIDÊNCIAS</td><td align="right" style="font-size:12px;font-weight:bold">' + mesL(U.p).toUpperCase() + ' DE ' + ano + '</td></tr>'
+    + '<tr><td style="font-size:30px;font-weight:bold;padding-top:8px">Seu consumo de água</td><td align="right" style="font-size:24px;font-weight:bold;padding-top:8px">Unidade ' + lembH(un) + '</td></tr>'
+    + '<tr><td colspan="2" style="font-size:14px;color:#d3e3ea;padding-top:6px">Informe mensal &nbsp;•&nbsp; Bloco ' + lembH(D.bloco) + ' / Apartamento ' + lembH(D.unidade) + '</td></tr></table></div>'
+    + '<div style="padding:16px 24px 10px">'
+    + '<div style="font-size:20px;font-weight:bold;margin:2px 0 10px">' + mesL(U.p) + ' de ' + ano + '</div>'
+    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin:0 -6px"><tr>'
+    + card('Consumo da unidade', f(U.c) + ' m³', 'Média de ' + f(U.media) + ' m³', dC === null ? null : [sp(dC), cor(dC)])
+    + card('Valor individual', U.v === null ? '–' : 'R$ ' + f(U.v), U.mediaV === null ? '' : 'Média de R$ ' + f(U.mediaV))
+    + card('Posição por consumo', U.pos + 'º de ' + U.n, 'Do maior para o menor') + '</tr></table>'
+    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 6px"><tr><td style="font-size:17px;font-weight:bold">' + titPer + ' &nbsp;•&nbsp; m³</td>'
+    + '<td align="right" style="font-size:12px;color:' + cinza + '"><span style="display:inline-block;width:12px;height:12px;background:' + azul + ';vertical-align:-2px"></span> Sua unidade &nbsp;&nbsp;<span style="display:inline-block;width:12px;height:12px;background:' + claro + ';vertical-align:-2px"></span> Média das ' + U.n + ' unidades</td></tr></table>'
+    + graf
+    + '<div style="font-size:17px;font-weight:bold;margin:18px 0 8px">Consumo e valor por mês</div>' + tab
+    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin-top:6px"><tr><td style="font-size:11px;color:' + cinza + '">Participação no consumo dos ' + U.n + ' apartamentos</td><td style="font-size:11px;font-weight:bold;color:#0f7d4f">+ acima da média</td><td style="font-size:11px;font-weight:bold;color:#c0392b">− abaixo da média</td></tr></table>'
+    + '<div style="background:' + navy + ';color:#fff;padding:14px 18px;margin:16px 0 14px"><div style="font-size:15px;font-weight:bold">Em ' + mes + ', ' + frase + '</div>'
+    + '<div style="font-size:13px;margin-top:6px">O consumo foi ' + (dC === null ? '–' : f(Math.abs(dC)) + '% ' + (dC >= 0 ? 'acima' : 'abaixo')) + ' da média das ' + U.n + ' unidades em ' + mes + '.</div>'
+    + '<div style="font-size:12px;color:#c9dbe2;margin-top:4px">A posição considera apenas o volume de ' + mes + ', independentemente do número de moradores.</div></div>'
+    + '<div style="font-size:17px;font-weight:bold">Participação no consumo de ' + mes + '</div>'
+    + '<div style="font-size:13px;margin:6px 0 14px">Sua unidade respondeu por ' + (part === null ? '–' : f(part) + '%') + ' dos ' + f(U.tot) + ' m³ medidos nos ' + U.n + ' apartamentos.</div>'
+    + '<div style="font-size:14px;font-weight:bold;color:' + teal + ';margin:4px 0 16px">Acompanhe sua leitura mensal e verifique possíveis vazamentos na sua unidade.</div>'
+    + '<div style="border-top:1px solid #d6e0e8;padding-top:8px;font-size:11px;color:' + cinza + '">Fonte &nbsp;•&nbsp; Relatórios da EXISTA' + (ini && fim ? ', leituras de ' + dt(ini) + ' a ' + dt(fim) + '/' + ano : '') + '.<br>A média inclui a própria unidade e exclui a Náutica. Os percentuais usam valores antes do arredondamento.</div>'
+    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin-top:10px"><tr><td style="font-size:12px;font-weight:bold">ADMINISTRAÇÃO &nbsp;|&nbsp; PIER RESIDÊNCIAS</td><td align="right" style="font-size:12px;color:' + cinza + '">Uso individual &nbsp;•&nbsp; ' + lembH(un) + '</td></tr></table>'
+    + '</div></div></body></html>';
+}
+function miInformeResumo(D) {
+  const f = n => n === null ? '–' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), U = D.ult, mes = MI_MES_NOME[+U.p.slice(5, 7) - 1];
+  const d = U.media ? (U.c - U.media) / U.media * 100 : null;
+  return 'Olá! Segue o informe de consumo de água da unidade ' + D.bloco + '/' + D.unidade + ' — ' + mes + ' de ' + U.p.slice(0, 4) + ':\n\n'
+    + '💧 Consumo: ' + f(U.c) + ' m³ (média dos apartamentos: ' + f(U.media) + ' m³' + (d === null ? '' : ', ' + (d >= 0 ? '+' : '−') + f(Math.abs(d)) + '%') + ')\n'
+    + (U.v !== null ? '💰 Valor individual: R$ ' + f(U.v) + '\n' : '')
+    + '📊 Posição: ' + U.pos + 'º de ' + U.n + ' (do maior para o menor consumo)\n\n'
+    + 'O informe completo em PDF vai em anexo. Acompanhe sua leitura mensal e verifique possíveis vazamentos.\n\nAdministração – Pier Residências';
+}
+const miInformeArq = D => 'PIER_' + D.bloco + '_' + D.unidade + '_Mensal_' + ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'][+D.ult.p.slice(5, 7) - 1] + '_' + D.ult.p.slice(0, 4) + '.pdf';
+function miInformePdf(D) { return Utilities.newBlob(miInformeHtml(D), 'text/html', 'informe.html').getAs('application/pdf').setName(miInformeArq(D)); }
+// quem recebe: quem mora (inquilino se alugada; senão o proprietário), pelo cadastro de Unidades
+function miInformeDestino(D, uns) {
+  const u = grAcharUnidade(D.bloco, D.unidade), r = grPessoaReserva(u);
+  return { nome: r.p ? r.p.nome : '', email: r.p ? r.p.email : '', telefone: r.p ? r.p.telefone : '', motivo: r.motivo || '' };
+}
+function miInforme(r) {
+  const D = miInformeDados(linhas(tabela('mi')), r.bloco, r.unidade, String(r.ate || ''), r.meses);
+  const out = { html: miInformeHtml(D), resumo: miInformeResumo(D), destino: miInformeDestino(D), arquivo: miInformeArq(D) };
+  if (r.pdf) out.pdf = Utilities.base64Encode(miInformePdf(D).getBytes());
+  return out;
+}
+// envio por e-mail: uma unidade ou todas do mês, em lotes (o Google limita o tempo de cada chamada e os e-mails por dia)
+function miInformeEnviar(r, conta) {
+  const ate = String(r.ate || ''), meses = Math.max(1, Math.min(24, Number(r.meses) || 6));
+  if (!miPer(ate)) throw falha('Período inválido.');
+  const todas = linhas(tabela('mi')), props = PropertiesService.getScriptProperties(), chaveP = 'MI_INF_' + ate;
+  const feitos = r.reenviar ? {} : JSON.parse(props.getProperty(chaveP) || '{}');
+  let alvos = todas.filter(x => x.periodo === ate && !miEhNautica(x));
+  if (r.bloco !== undefined && r.unidade !== undefined) alvos = alvos.filter(x => miChaveUn(x) === miChaveUn({ bloco: r.bloco, unidade: r.unidade }));
+  else alvos = alvos.filter(x => !feitos[miChaveUn(x)]);
+  alvos.sort((a, b) => String(a.bloco).localeCompare(String(b.bloco), 'pt-BR', { numeric: true }) || String(a.unidade).localeCompare(String(b.unidade), 'pt-BR', { numeric: true }));
+  const t0 = Date.now(), enviados = [], semEmail = [];
+  let parou = '';
+  for (const x of alvos) {
+    if (Date.now() - t0 > 240000) { parou = 'tempo'; break; }
+    let quota = 100; try { quota = MailApp.getRemainingDailyQuota(); } catch (e) {}
+    if (quota < 1) { parou = 'cota'; break; }
+    const D = miInformeDados(todas, x.bloco, x.unidade, ate, meses), dest = miInformeDestino(D);
+    if (!dest.email) { semEmail.push(D.bloco + '/' + D.unidade + (dest.motivo ? ' (' + dest.motivo.toLowerCase() + ')' : '')); feitos[D.k] = 'sem e-mail'; continue; }
+    const mes = MI_MES_NOME[+ate.slice(5, 7) - 1];
+    grMandar({ to: dest.email, subject: 'Pier Residências – seu consumo de água de ' + mes + ' de ' + ate.slice(0, 4) + ' (unidade ' + D.bloco + '/' + D.unidade + ')',
+      body: miInformeResumo(D), htmlBody: miInformeHtml(D), attachments: [miInformePdf(D)], name: 'Pier Residências', semCco: true });
+    feitos[D.k] = agora(); enviados.push(D.bloco + '/' + D.unidade);
+  }
+  props.setProperty(chaveP, JSON.stringify(feitos));
+  const total = todas.filter(x => x.periodo === ate && !miEhNautica(x)).length, faltam = total - Object.keys(feitos).length;
+  AUDIT_DET = 'Informe de água de ' + ate + ': ' + enviados.length + ' enviado(s)' + (semEmail.length ? ', ' + semEmail.length + ' sem e-mail' : '');
+  return { enviados: enviados.length, semEmail, faltam: r.unidade !== undefined ? 0 : Math.max(0, faltam), parou, total,
+    msg: enviados.length + ' informe' + (enviados.length === 1 ? '' : 's') + ' enviado' + (enviados.length === 1 ? '' : 's') + (semEmail.length ? '; ' + semEmail.length + ' sem e-mail no cadastro' : '') + (parou === 'cota' ? '. Acabou a cota de e-mails do Google por hoje: continue amanhã.' : '.') };
+}
+// status do envio do mês (para a tela)
+function miInformeStatus(ate) {
+  const feitos = JSON.parse(PropertiesService.getScriptProperties().getProperty('MI_INF_' + ate) || '{}');
+  const v = Object.values(feitos);
+  return { enviados: v.filter(x => x !== 'sem e-mail').length, semEmail: v.filter(x => x === 'sem e-mail').length, total: linhas(tabela('mi')).filter(x => x.periodo === ate && !miEhNautica(x)).length };
+}
+
 function medImportar(r, conta) {
   const ls = Array.isArray(r.leituras) ? r.leituras : [], cs = Array.isArray(r.contas) ? r.contas : [];
   if (!ls.length && !cs.length) throw falha('A planilha não tem lançamentos.');
@@ -3550,14 +3696,15 @@ function grComoEnvia() {
 function grMandar(o) {
   const m = grComoEnvia(), para = String(o.to || '').toLowerCase();
   const lista = (m !== 'conta' ? [GR_REMETENTE] : []).concat(GR_CCO).filter(e => para.indexOf(e) < 0);
-  const cco = lista.length ? { bcc: lista.join(',') } : {};
+  const cco = lista.length && !o.semCco ? { bcc: lista.join(',') } : {};
   // "responder para": auxiliar e supervisor juntos (a resposta do morador chega nos dois)
   const responder = [GR_REMETENTE].concat(GR_CCO).join(',');
   if (m === 'alias') {
     GmailApp.sendEmail(o.to, o.subject, o.body || '', Object.assign({ htmlBody: o.htmlBody, inlineImages: o.inlineImages, attachments: o.attachments || [], name: o.name || 'Pier Residências', from: GR_REMETENTE, replyTo: responder }, cco));
     return;
   }
-  MailApp.sendEmail(Object.assign({}, o, { replyTo: responder }, cco));
+  const oo = Object.assign({}, o, { replyTo: responder }, cco); delete oo.semCco;
+  MailApp.sendEmail(oo);
 }
 // aviso à Administração: texto simples + versão bonita (html), no mesmo visual dos lembretes (16/12/2026)
 function grAvisarAdm(assunto, linhasTxt, html) {
@@ -6515,7 +6662,7 @@ const ACOES_AUDIT = {
   grReservar: 'Nova reserva do Espaço Gourmet', grAcao: 'Reserva do Espaço Gourmet', grAvisarTermo: 'Avisou quem falta assinar o termo', apagarListaSetor: 'Apagou a lista do estoque', zerarEstoqueSetor: 'Zerou o estoque',
   espReserva: 'Reserva de espaço', espEspaco: 'Espaço', espVistoria: 'Vistoria de espaço', espColar: 'Reserva colada do e-mail', espImportar: 'Importou PDF de reservas', espEmails: 'Leu e-mails de reserva',
   medMedidor: 'Medidor', medLeituras: 'Leitura de medidor', medContas: 'Conta de consumo', medImportar: 'Importou planilha de medições',
-  miImportar: 'Importou medição individual (Exista)', miBlocos: 'Nomes dos blocos (medição individual)', miExcluir: 'Excluiu período da medição individual', miEnviarRelatorio: 'Enviou o relatório de medições por e-mail',
+  miImportar: 'Importou medição individual (Exista)', miBlocos: 'Nomes dos blocos (medição individual)', miExcluir: 'Excluiu período da medição individual', miEnviarRelatorio: 'Enviou o relatório de medições por e-mail', miInformeEnviar: 'Enviou informes individuais de água',
   rondaPontoSalvar: 'Configurou ponto QR', rondaVisitar: 'Vistoria no ponto QR',
   rondaSalvar: 'Ronda', rondaFoto: 'Foto na ronda', rondaFotoRemover: 'Tirou foto da ronda', rondaResolver: 'Resolveu pendência da ronda',
   visao: 'Abriu tela',
