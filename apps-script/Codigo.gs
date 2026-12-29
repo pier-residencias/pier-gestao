@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-28b Pier Gestão 2.0 — Informe de água: régua de posição e página única';
+const VERSAO = '2026-12-29 Pier Gestão 2.0 — Contas de gás da Naturgy: leitura das faturas e uma conta por nº de cliente';
 
 function doGet() {
   TABS = {};
@@ -2917,12 +2917,13 @@ function medContas(r, conta) {
   const atual = v.id ? todas.find(z => z.id === String(v.id)) : null;
   if (v.id && !atual) throw falha('Conta não encontrada. Atualize a tela.');
   // conta do condomínio sem medidor próprio (gás e energia, 12/12/2026): cria uma vez o "medidor" Conta do condomínio do tipo
-  const novo = /^novo:(Energia|Gás)$/.exec(String(v.medidor || ''));
+  // com nº de cliente da concessionária (gás da Naturgy, 29/12/2026): um "medidor" por nº de cliente, para as contas não se misturarem
+  const novo = /^novo:(Energia|Gás)(?::(\d{4,12}-?\d?))?$/.exec(String(v.medidor || ''));
   if (novo) {
-    const tipo = novo[1], numero = 'CONTA-' + (tipo === 'Gás' ? 'GAS' : 'ENERGIA');
-    let mc = meds.find(z => z.tipo === tipo && String(z.numero) === numero);
+    const tipo = novo[1], cli = novo[2] || '', numero = cli || 'CONTA-' + (tipo === 'Gás' ? 'GAS' : 'ENERGIA'), dg = s => String(s || '').replace(/\D/g, '');
+    let mc = meds.find(z => z.tipo === tipo && (String(z.numero) === numero || (cli && dg(z.numero).length >= 7 && (dg(z.numero) === dg(cli) || dg(z.numero) === dg(cli).slice(0, 7)))));
     if (!mc) {
-      mc = { id: novoId('MD'), tipo, nome: 'Conta do condomínio', numero, casas: 8, unidade: tipo === 'Energia' ? 'kWh' : 'm³', local: 'Condomínio (conta geral)',
+      mc = { id: novoId('MD'), tipo, nome: cli ? 'Conta do condomínio · cliente ' + cli : 'Conta do condomínio', numero, casas: 8, unidade: tipo === 'Energia' ? 'kWh' : 'm³', local: 'Condomínio (conta geral)',
         obs: 'Criado ao importar a conta em PDF: guarda as contas de ' + tipo.toLowerCase() + ' do condomínio, sem leituras.', limite: '', proxCiclo: '', fator: '', ativo: 'Sim',
         criadoEm: agora(), criadoPor: conta.nome, atualizadoEm: agora(), atualizadoPor: conta.nome };
       gravar(tabela('med'), mc); meds.push(mc);
