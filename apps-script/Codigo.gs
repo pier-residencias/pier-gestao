@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-30c Pier Gestão 2.0 — Informe de água: texto da Administração no e-mail, relatório em PDF no anexo';
+const VERSAO = '2026-12-30d Pier Gestão 2.0 — Informe de água: acima da média em vermelho, abaixo em verde';
 
 function doGet() {
   TABS = {};
@@ -3250,7 +3250,7 @@ function miInformeHtml(D) {
   const f = (n, d) => n === null || n === undefined || isNaN(n) ? '–' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d === undefined ? 2 : d, maximumFractionDigits: d === undefined ? 2 : d });
   const pc = (a, b) => a === null || b === null || !b ? null : (a - b) / b * 100;
   const sp = v => v === null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v)) + '%';
-  const cor = v => v === null ? '#5b6b7a' : v > 0 ? '#0f7d4f' : '#c0392b';
+  const cor = v => v === null ? '#5b6b7a' : v > 0 ? '#c0392b' : '#0f7d4f'; // acima da média em vermelho, abaixo em verde
   const mesC = p => { const n = MI_MES_NOME[+p.slice(5, 7) - 1]; return n.charAt(0).toUpperCase() + n.slice(1, 3); };
   const mesL = p => { const n = MI_MES_NOME[+p.slice(5, 7) - 1]; return n.charAt(0).toUpperCase() + n.slice(1); };
   const U = D.ult, mes = mesL(U.p).toLowerCase(), ano = U.p.slice(0, 4), un = D.bloco + '/' + D.unidade;
@@ -3318,7 +3318,7 @@ function miInformeHtml(D) {
     + '<td align="right" style="font-size:12px;color:' + cinza + '"><span style="display:inline-block;width:12px;height:12px;background:' + azul + ';vertical-align:-2px"></span> Sua unidade &nbsp;&nbsp;<span style="display:inline-block;width:12px;height:12px;background:' + claro + ';vertical-align:-2px"></span> Média das ' + U.n + ' unidades</td></tr></table>'
     + graf
     + '<div style="font-size:16px;font-weight:bold;margin:14px 0 6px">Consumo e valor por mês</div>' + tab
-    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin-top:6px"><tr><td style="font-size:11px;color:' + cinza + '">Participação no consumo dos ' + U.n + ' apartamentos</td><td style="font-size:11px;font-weight:bold;color:#0f7d4f">+ acima da média</td><td style="font-size:11px;font-weight:bold;color:#c0392b">− abaixo da média</td></tr></table>'
+    + '<table width="100%" cellspacing="0" cellpadding="0" style="margin-top:6px"><tr><td style="font-size:11px;color:' + cinza + '">Participação no consumo dos ' + U.n + ' apartamentos</td><td style="font-size:11px;font-weight:bold;color:#c0392b">+ acima da média</td><td style="font-size:11px;font-weight:bold;color:#0f7d4f">− abaixo da média</td></tr></table>'
     + '<div style="background:' + navy + ';color:#fff;padding:14px 18px;margin:16px 0 14px"><div style="font-size:15px;font-weight:bold">Em ' + mes + ', ' + frase + '</div>'
     + '<div style="font-size:13px;margin-top:6px">O consumo foi ' + (dC === null ? '–' : f(Math.abs(dC)) + '% ' + (dC >= 0 ? 'acima' : 'abaixo')) + ' da média das ' + U.n + ' unidades em ' + mes + '.</div>'
     + '<div style="font-size:12px;color:#c9dbe2;margin-top:4px">A posição considera apenas o volume de ' + mes + ', independentemente do número de moradores.</div></div>'
