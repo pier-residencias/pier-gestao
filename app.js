@@ -8980,7 +8980,9 @@ function mdRelDados(tipo, P, modo){
   const dias = mdDias(P.de, P.ate), cats = modo === "mes" ? mdMeses(P.de, P.ate) : dias;
   const series = meds.map(m => {
     const mp = mdDiario(m), f = mdFator(m, un);
-    const v = modo === "mes" ? cats.map(ym => { let s = 0, n = 0; for (const [d, x] of mp) if (d.slice(0, 7) === ym && d >= P.de && d <= P.ate) { s += x; n++; } return n ? s * f : null; })
+    // mensal: o consumo da conta do mês (cobre o mês inteiro); sem conta lançada, a soma das leituras do mês (30/12/2026)
+    const v = modo === "mes" ? cats.map(ym => { const c = MD.d.contas.find(z => z.medidor === m.id && z.mes === ym && z.consumo !== "" && z.consumo !== undefined && z.consumo !== null); if (c) return Number(c.consumo) * f;
+        let s = 0, n = 0; for (const [d, x] of mp) if (d.slice(0, 7) === ym && d >= P.de && d <= P.ate) { s += x; n++; } return n ? s * f : null; })
       : cats.map(d => mp.has(d) ? mp.get(d) * f : null);
     return {m, cor:cor(m), v, nome:m.nome};
   });
@@ -8990,7 +8992,9 @@ function mdRelDados(tipo, P, modo){
   const ult14 = janela(mdSomaDia(h, -13), h), ant14 = janela(mdSomaDia(h, -27), mdSomaDia(h, -14));
   const ids = new Set(meds.map(m => m.id)), cs = MD.d.contas.filter(c => ids.has(c.medidor));
   const doPer = cs.filter(c => c.mes >= P.de.slice(0, 7) && c.mes <= P.ate.slice(0, 7));
-  const soma = (l, k) => l.reduce((s, c) => s + (c[k] === "" || c[k] === undefined ? 0 : Number(c[k]) * (k === "consumo" ? mdFator(mdMed(c.medidor) || {}, un) : 1)), 0);
+  // a energia compensada da geração compartilhada (Genial, nº "GD-…") é a mesma energia medida na Light: não soma no consumo, só no valor
+  const ehGD = c => /^GD-/.test(String((mdMed(c.medidor) || {}).numero || ""));
+  const soma = (l, k) => l.reduce((s, c) => s + (c[k] === "" || c[k] === undefined || (k === "consumo" && ehGD(c)) ? 0 : Number(c[k]) * (k === "consumo" ? mdFator(mdMed(c.medidor) || {}, un) : 1)), 0);
   const temV = l => l.some(c => c.valor !== "" && c.valor !== undefined);
   const ultMes = cs.length ? cs.map(c => c.mes).sort().pop() : "", ultL = cs.filter(c => c.mes === ultMes);
   const contasMes = ym => { const l = cs.filter(c => c.mes === ym); return l.length ? {consumo:l.some(c => c.consumo !== "") ? soma(l, "consumo") : null, valor:temV(l) ? soma(l, "valor") : null} : null; };
@@ -8999,7 +9003,8 @@ function mdRelDados(tipo, P, modo){
   const comLim = meds.filter(mdLim), limites = [...new Set(comLim.map(m => mdLim(m) * mdFator(m, un)))];
   const acima = comLim.length ? comLim.reduce((a, m) => a + mdDiasAcima(m, P.de, P.ate), 0) : null;
   const proxs = meds.map(m => m.proxCiclo).filter(d => d && d >= h).sort();
-  return {tipo, todos, meds, selIds, un, cats, series, total, diasCom:comDado.size, ult14, ant14, ciclo, acima, limite:limites.length === 1 && comLim.length === meds.length ? limites[0] : 0, limTxt:comLim.map(m => `${m.nome}: ${mdF(mdLim(m))} ${m.unidade}/dia`).join(" · "), prox:proxs[0] || "", valorPer:temV(doPer) ? soma(doPer, "valor") : null, nContasPer:doPer.length,
+  const temGraf = modo === "mes" ? series.some(s => s.v.some(v => v !== null)) : comDado.size > 0;
+  return {tipo, todos, meds, selIds, un, cats, series, total, diasCom:comDado.size, temGraf, temContas:doPer.some(c => c.consumo !== "" && c.consumo !== undefined), ult14, ant14, ciclo, acima, limite:limites.length === 1 && comLim.length === meds.length ? limites[0] : 0, limTxt:comLim.map(m => `${m.nome}: ${mdF(mdLim(m))} ${m.unidade}/dia`).join(" · "), prox:proxs[0] || "", valorPer:temV(doPer) ? soma(doPer, "valor") : null, nContasPer:doPer.length,
     ultConta:ultMes ? {mes:ultMes, valor:temV(ultL) ? soma(ultL, "valor") : null, consumo:ultL.some(c => c.consumo !== "") ? soma(ultL, "consumo") : null} : null, contasMes, modo};
 }
 const mdPasso = max => { if (!(max > 0)) return 1; const raw = max / 5, p = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
@@ -9066,16 +9071,16 @@ function renderMedRel(){
         <div class="ind-vistas md-vis" role="tablist" aria-label="Mostrar ${esc(R.tipo)}"><button type="button" role="tab" data-mr-vis="graf" data-tipo="${esc(R.tipo)}" aria-selected="${vis === "graf"}">Gráficos</button><button type="button" role="tab" data-mr-vis="tab" data-tipo="${esc(R.tipo)}" aria-selected="${vis === "tab"}">Tabela</button></div></div>
       <div class="pp-cards md-cards">${mdCards(R)}</div>
       <div class="md-filtro"><span class="md-filtro-r">Medidores:</span><div class="md-chips"><button type="button" class="md-chip ${R.selIds.length ? "" : "on"}" data-mr-todos="${esc(R.tipo)}" aria-pressed="${!R.selIds.length}">Todos os medidores</button>${R.todos.map((m, i) => `<button type="button" class="md-chip ${R.selIds.includes(m.id) ? "on" : ""}" data-mr-m="${esc(m.id)}" data-tipo="${esc(R.tipo)}" aria-pressed="${R.selIds.includes(m.id)}"><i style="background:${MD_CORES[i % MD_CORES.length]}"></i>${esc(m.nome)} (${esc(m.numero)})${m.ativo === "Não" ? " · inativo" : ""}</button>`).join("")}</div></div>
-      <div class="md-graf-box" ${vis === "tab" ? "hidden" : ""}><h4 class="md-graf-t">Consumo ${R.modo === "mes" ? "mensal" : "diário"} - ${esc(R.tipo)} (${esc(P.rot.toLowerCase())})</h4><p class="hint md-graf-s">${R.modo === "mes" ? "Soma das leituras de cada mês" : "Valores rateados quando há intervalo entre leituras"}</p>
+      <div class="md-graf-box" ${vis === "tab" ? "hidden" : ""}><h4 class="md-graf-t">Consumo ${R.modo === "mes" ? "mensal" : "diário"} - ${esc(R.tipo)} (${esc(P.rot.toLowerCase())})</h4><p class="hint md-graf-s">${R.modo === "mes" ? "Consumo da conta de cada mês; sem conta lançada, a soma das leituras" : "Valores rateados quando há intervalo entre leituras" + (R.temContas ? ". O consumo das contas aparece em <b>Tipo: Dados mensais</b>" : "")}</p>
         <div class="pp-leg">${R.series.map(s => `<span><i style="background:${s.cor}"></i>${esc(s.nome)}</span>`).join("")}</div>
-        <div class="md-graf" id="mr-g${k}">${R.diasCom ? "" : `<div class="empty">Sem leituras neste período.</div>`}</div></div>
+        <div class="md-graf" id="mr-g${k}">${R.temGraf ? "" : `<div class="empty">Sem leituras neste período.${R.temContas ? " Para ver o consumo das contas, escolha <b>Tipo: Dados mensais</b>." : ""}</div>`}</div></div>
       <div class="md-tab" ${vis === "graf" ? "hidden" : ""}>${T.linhas.length ? `<div class="tablebox"><table><thead><tr>${T.cab.map((c, j) => `<th class="${j ? "num" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${T.linhas.map(l => `<tr>${l.map((v, j) => `<td class="${j ? "num" : ""}">${fmtC(v, j)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">Sem dados neste período.</div>`}</div>
     </section>`; }).join("");
   MD.ultRel = Rs;
   mdDesenhar();
 }
 function mdDesenhar(){
-  (MD.ultRel || []).forEach((R, k) => { const el = $("#mr-g" + k); if (!el || !R.diasCom || el.closest("[hidden]")) return; el.innerHTML = mdGrafSvg(R, Math.max(300, Math.round(el.clientWidth || 700))); });
+  (MD.ultRel || []).forEach((R, k) => { const el = $("#mr-g" + k); if (!el || !R.temGraf || el.closest("[hidden]")) return; el.innerHTML = mdGrafSvg(R, Math.max(300, Math.round(el.clientWidth || 700))); });
 }
 let mdResizeT;
 window.addEventListener("resize", () => { clearTimeout(mdResizeT); mdResizeT = setTimeout(() => { if ($("#t-medrel") && !$("#t-medrel").hidden) mdDesenhar(); }, 200); });
@@ -9113,7 +9118,7 @@ function mdPDF(){
     tmp.innerHTML = mdCards(R);
     const kpis = [...tmp.querySelectorAll(".pp-card")].map(c => `<div class="k"><span>${esc(c.querySelector(".pp-rot").textContent)}</span><b>${esc(c.querySelector(".pp-v").textContent)}</b><small>${esc(c.querySelector(".pp-sub").textContent)}</small></div>`).join("");
     return `<h2>${esc(R.tipo)} <small>${esc(R.meds.map(m => m.nome).join(", "))}</small></h2><div class="kpis">${kpis}</div>
-      ${R.diasCom ? `<div class="leg">${R.series.map(s => `<span><i style="background:${s.cor}"></i>${esc(s.nome)}</span>`).join("")}</div>${mdGrafSvg(R, 700)}` : ""}
+      ${R.temGraf ? `<div class="leg">${R.series.map(s => `<span><i style="background:${s.cor}"></i>${esc(s.nome)}</span>`).join("")}</div>${mdGrafSvg(R, 700)}` : ""}
       ${T.linhas.length ? `<table><tr>${T.cab.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${T.linhas.map(l => `<tr>${l.map((v, j) => `<td class="${j ? "n" : ""}">${fmtC(v, j)}</td>`).join("")}</tr>`).join("")}</table>` : `<p>Sem dados neste período.</p>`}`; }).join("");
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de medições - ${esc(P.rot)}</title><style>
     @page{size:A4;margin:12mm} body{font:11px Calibri,Arial,sans-serif;color:#1f2a37;margin:0}
