@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-30e Pier Gestão 2.0 — Informe de água: escolha de 1, 3, 6 ou 12 meses';
+const VERSAO = '2026-12-30f Pier Gestão 2.0 — Informes de água: envio a todas mostra o andamento e a cota';
 
 function doGet() {
   TABS = {};
@@ -676,7 +676,7 @@ function doPost(e) {
     }
     if (extra.pendencias) return json(Object.assign(base, { msg, pendencias: pendLista(), pendVersao: PEND_VERSAO }));
     if (extra.equipe) return json(Object.assign(base, { msg }, extra));
-    if (extra.semDados) return json(Object.assign(base, { msg }, extra.avisos ? { avisos: extra.avisos } : {}, extra.cot ? { cot: extra.cot } : {}, extra.ronda ? { ronda: extra.ronda } : {}, extra.med ? medLista() : {}, extra.esp ? espLista() : {}, extra.forn ? fornLista() : {}, extra.compras ? comprasLista() : {}, extra.gr ? { gr: extra.gr } : {}, extra.grAuto ? { grAuto: grAutoVer(conta) } : {}, extra.mi ? miLista() : {}, extra.lida ? { lida: extra.lida } : {}, extra.com ? { com: comPainel(conta) } : {}));
+    if (extra.semDados) return json(Object.assign(base, { msg }, extra.avisos ? { avisos: extra.avisos } : {}, extra.cot ? { cot: extra.cot } : {}, extra.ronda ? { ronda: extra.ronda } : {}, extra.med ? medLista() : {}, extra.esp ? espLista() : {}, extra.forn ? fornLista() : {}, extra.compras ? comprasLista() : {}, extra.gr ? { gr: extra.gr } : {}, extra.grAuto ? { grAuto: grAutoVer(conta) } : {}, extra.mi ? miLista() : {}, extra.lida ? { lida: extra.lida } : {}, extra.com ? { com: comPainel(conta) } : {}, extra.informe ? { informe: extra.informe } : {}));
     return json(Object.assign(base, { msg, dados: dados(req.meses, conta) }, extra));
   } catch (err) {
     // Falhas dos serviços de auditoria não podem impedir uma resposta segura.
