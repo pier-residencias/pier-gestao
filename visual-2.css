@@ -395,3 +395,4 @@
 /* informe individual de água */
 .mi-inf-frame{width:100%;height:min(70vh,900px);border:1px solid var(--line);border-radius:10px;background:#fff}
 .mi-inf-ac{margin-top:12px;flex-wrap:wrap}
+.mi-inf-cab select{display:inline-block;width:auto;padding:4px 28px 4px 8px;min-height:0;margin:0 2px;font-size:13px}
