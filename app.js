@@ -8142,10 +8142,11 @@ async function miInformeVer(a){
   let r; try { r = await api("miInforme", a, {soLer:true}); } catch(e){ $("#modal-box").innerHTML = `<h3>Informe</h3><p class="msg err">${esc(e.message)}</p><div class="actions"><button class="btn" type="button" id="mi-inf-x">Fechar</button></div>`; $("#mi-inf-x").onclick = fecharModal; return; }
   const d = r.destino || {};
   $("#modal-box").innerHTML = `<h3>Informe da unidade ${esc(a.bloco)}/${esc(a.unidade)}</h3>
-    <p class="hint">${esc(miRotPer(a.ate))} · ${a.meses === 1 ? "só o mês" : a.meses + " meses"} · para: ${d.email || d.telefone ? `<b>${esc(d.nome || "")}</b>${d.email ? " · " + esc(d.email) : ""}${d.telefone ? " · " + esc(d.telefone) : ""}` : `<span class="err">${esc(d.motivo || "sem contato no cadastro")}</span>`}</p>
+    <p class="hint mi-inf-cab">${esc(miRotPer(a.ate))} · <label>Período do informe <select class="input" id="mi-inf-jan">${[...new Set([1, 3, 6, 12, a.meses])].sort((x, y) => x - y).map(n => `<option value="${n}"${n === a.meses ? " selected" : ""}>${n === 1 ? "Só o mês" : n === 12 ? "Últimos 12 meses" : "Últimos " + n + " meses"}</option>`).join("")}</select></label> · para: ${d.email || d.telefone ? `<b>${esc(d.nome || "")}</b>${d.email ? " · " + esc(d.email) : ""}${d.telefone ? " · " + esc(d.telefone) : ""}` : `<span class="err">${esc(d.motivo || "sem contato no cadastro")}</span>`}</p>
     <iframe class="mi-inf-frame" title="Informe da unidade" sandbox=""></iframe>
     <div class="actions"><button class="btn primary" type="button" id="mi-inf-pdf">Baixar PDF</button><button class="btn" type="button" id="mi-inf-wpp">WhatsApp</button>${can("med_lancar") ? `<button class="btn" type="button" id="mi-inf-mail">✉ Enviar por e-mail</button>` : ""}<button class="btn" type="button" id="mi-inf-x">Fechar</button><span class="hint" id="mi-inf-msg"></span></div>`;
   $(".mi-inf-frame").srcdoc = r.html;
+  $("#mi-inf-jan").onchange = e => miInformeVer(Object.assign({}, a, {meses:Number(e.target.value)})); // 1, 3, 6 ou 12 meses (30/12/2026)
   $("#mi-inf-x").onclick = fecharModal;
   $("#mi-inf-pdf").onclick = () => miInformePdf(a, $("#mi-inf-pdf"));
   $("#mi-inf-wpp").onclick = () => miInformeWpp(a, $("#mi-inf-wpp"));

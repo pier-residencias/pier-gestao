@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-30d Pier Gestão 2.0 — Informe de água: acima da média em vermelho, abaixo em verde';
+const VERSAO = '2026-12-30e Pier Gestão 2.0 — Informe de água: escolha de 1, 3, 6 ou 12 meses';
 
 function doGet() {
   TABS = {};
@@ -3281,13 +3281,14 @@ function miInformeHtml(D) {
     + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:21px;font-weight:bold;color:' + navy + ';padding:4px 0 0;white-space:nowrap">' + U.pos + 'º de ' + U.n + '</td><td align="right" style="font-size:9px;color:' + cinza + ';padding:9px 0 0 6px;white-space:nowrap">Do maior para o menor</td></tr></table>'
     + regua + '</div></td>';
   // gráfico: colunas da unidade e da média, mês a mês
-  const max = Math.max(1, ...D.lin.map(l => Math.max(l.c || 0, l.media || 0))), H = 100;
-  const barra = (v, c) => '<td valign="bottom" align="center" style="padding:0 3px"><div style="font-size:10px;font-weight:bold;color:' + navy + ';margin-bottom:2px">' + (v === null ? '' : f(v)) + '</div><div style="width:30px;height:' + (v === null ? 0 : Math.max(2, Math.round(v / max * H))) + 'px;background:' + c + '"></div></td>';
+  const max = Math.max(1, ...D.lin.map(l => Math.max(l.c || 0, l.media || 0))), H = D.lin.length > 6 ? 80 : 100;
+  const nM = D.lin.length, bw = nM <= 6 ? 30 : nM <= 9 ? 20 : 15, fs = nM <= 6 ? 10 : nM <= 9 ? 9 : 7.5, pd = nM <= 9 ? 3 : 1; // 12 meses cabem na largura
+  const barra = (v, c) => '<td valign="bottom" align="center" style="padding:0 ' + pd + 'px"><div style="font-size:' + fs + 'px;font-weight:bold;color:' + navy + ';margin-bottom:2px;white-space:nowrap">' + (v === null ? '' : f(v)) + '</div><div style="width:' + bw + 'px;height:' + (v === null ? 0 : Math.max(2, Math.round(v / max * H))) + 'px;background:' + c + '"></div></td>';
   const graf = '<table width="100%" cellspacing="0" cellpadding="0" style="border-bottom:1px solid #b9c6cf"><tr>' + D.lin.map(l => '<td valign="bottom" align="center" style="height:' + (H + 24) + 'px"><table cellspacing="0" cellpadding="0"><tr>' + barra(l.c, azul) + barra(l.media, claro) + '</tr></table></td>').join('') + '</tr></table>'
     + '<table width="100%" cellspacing="0" cellpadding="0"><tr>' + D.lin.map(l => '<td align="center" style="font-size:12px;font-weight:bold;color:' + cinza + ';padding-top:6px">' + mesC(l.p) + '</td>').join('') + '</tr></table>';
   // tabela mês a mês
   const th = (t, bg, al) => '<td style="background:' + bg + ';color:#fff;font-size:11px;padding:5px 6px;text-align:' + (al || 'center') + '">' + t + '</td>';
-  const td = (t, o) => '<td style="padding:4px 6px;font-size:12px;text-align:center;color:' + navy + ';' + (o || '') + '">' + t + '</td>';
+  const td = (t, o) => '<td style="padding:' + (D.lin.length > 6 ? '2px 6px;font-size:11px' : '4px 6px;font-size:12px') + ';text-align:center;color:' + navy + ';' + (o || '') + '">' + t + '</td>';
   const com = D.lin.filter(l => l.c !== null), sc = com.reduce((s, l) => s + l.c, 0), sm = com.reduce((s, l) => s + (l.media || 0), 0), st = com.reduce((s, l) => s + (l.tot || 0), 0);
   const comV = D.lin.filter(l => l.v !== null), sv = comV.reduce((s, l) => s + l.v, 0), smv = comV.reduce((s, l) => s + (l.mediaV || 0), 0);
   const linha = (rot, c, m, p, v, mv, neg, bg) => '<tr style="background:' + bg + '">' + td(rot, 'text-align:left;padding-left:10px;' + (neg ? 'font-weight:bold' : '')) + td(f(c), neg) + td(f(m), neg) + td(sp(pc(c, m)), 'font-size:11px;font-weight:bold;color:' + cor(pc(c, m)))
