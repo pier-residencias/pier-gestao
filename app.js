@@ -8696,6 +8696,28 @@ function mdLerNaturgy(linhas){
   const h = new RegExp("(?:^|\\s)(\\d+(?:,\\d+)?)\\s+" + m[1] + "\\/" + m[2].slice(2) + "(?![\\d/])", "m").exec(txt); if (h) r.consumo = num(h[1]); // histórico: "89  MAI/26"
   return r;
 }
+// conta da Light (DANF3E): "MMM/AAAA  vencimento  R$ total" e a linha do medidor (anterior, atual, constante, consumo kWh). 30/12/2026
+// O consumo é o medido no relógio (com a geração compartilhada a Light cobra só o mínimo de 100 kWh, mas o condomínio consumiu o medido)
+function mdLerLight(linhas){
+  const txt = linhas.join("\n"); if (!/DANF3E|\blight\b/i.test(txt) || !/Energia kWh/i.test(txt)) return null;
+  const MES = ["JAN","FEV","MAR","ABR","MAI","JUN","JUL","AGO","SET","OUT","NOV","DEZ"], num = s => Number(String(s).replace(/\./g, "").replace(",", "."));
+  const m = /\b(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\.?\/(20\d{2})\s+(\d{2})\/(\d{2})\/(\d{4})\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/.exec(txt);
+  if (!m) return null;
+  const r = {tipo:"Energia", mes:m[2] + "-" + String(MES.indexOf(m[1]) + 1).padStart(2, "0"), vencimento:`${m[5]}-${m[4]}-${m[3]}`, valor:num(m[6])};
+  const c = /(?:^|\s)(\d{5,})\s+Energia kWh\s+.*?\s(\d{1,3}(?:\.\d{3})*)\s+(\d{1,3}(?:\.\d{3})*)\s+(\d+)\s+(\d{1,3}(?:\.\d{3})*)\s*$/m.exec(txt);
+  if (c) { r.consumo = num(c[5]); r.medidorNum = c[1]; }
+  return r;
+}
+// fatura da Genial (geração compartilhada de energia solar): mês de referência, vencimento, valor e a energia compensada no mês. 30/12/2026
+function mdLerGenial(linhas){
+  const txt = linhas.join("\n"); if (!/genial|gera[cç][aã]o compartilhada/i.test(txt)) return null;
+  const num = s => Number(String(s).replace(/\./g, "").replace(",", "."));
+  const m = /(\d{2})\/(20\d{2})\s+(\d{2})\/(\d{2})\/(\d{4})\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/.exec(txt); if (!m) return null;
+  const r = {tipo:"Energia", mes:m[2] + "-" + m[1], vencimento:`${m[5]}-${m[4]}-${m[3]}`, valor:num(m[6])};
+  const c = /Energia Compensada[^\n]*?(\d[\d.]*)\s*kWh/i.exec(txt); if (c) r.consumo = num(c[1]);
+  const ins = /\b(\d{12})\s*$/m.exec(txt); r.cliente = "GD-" + (ins ? ins[1] : "GENIAL");
+  return r;
+}
 function mdLerConta(linhas, meds){
   const txt = linhas.join("\n"), plano = norm(txt);
   const num = s => { s = String(s).replace(/\s/g, ""); if (s.includes(",")) return Number(s.replace(/\./g, "").replace(",", ".")); if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, "")); return Number(s); };
@@ -8726,15 +8748,17 @@ function mdLerConta(linhas, meds){
     || new RegExp(`consumo[^\\n]{0,30}?(?:${un})\\)?[^\\d\\n]{0,25}(\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?|\\d+(?:,\\d+)?)`, "i").exec(plano)
     || new RegExp(`(\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?|\\d+(?:,\\d+)?)\\s*(?:${un})(?![a-z0-9])`, "i").exec(plano);
   if (m) { const c = num(m[1]); if (c >= 0 && isFinite(c)) { r.consumo = c; r.achou.push("consumo"); } }
-  const ng = mdLerNaturgy(linhas);
-  if (ng) { r.tipo = "Gás"; r.cliente = ng.cliente; r.achou = ["cliente"];
+  const ng = (() => { const g = mdLerNaturgy(linhas); return g ? Object.assign({tipo:"Gás"}, g) : mdLerLight(linhas) || mdLerGenial(linhas); })();
+  if (ng) { r.tipo = ng.tipo; r.cliente = ng.cliente; r.achou = ng.cliente ? ["cliente"] : [];
+    if (ng.medidorNum) r.medidorNum = ng.medidorNum;
     ["mes", "vencimento", "valor", "consumo"].forEach(k => { if (ng[k] !== undefined && ng[k] !== "" && !(typeof ng[k] === "number" && isNaN(ng[k]))) { r[k] = ng[k]; r.achou.push(k); } });
     delete r.mesDoVenc; }
   // medidor: o que tem o número citado no PDF (ou o nº de cliente da conta); senão o único do tipo
   const ativos = meds.filter(x => x.ativo !== "Não"), dig = s => String(s || "").replace(/\D/g, "");
   const peloCli = r.cliente ? ativos.find(x => x.tipo === r.tipo && dig(x.numero).length >= 7 && (dig(x.numero) === dig(r.cliente) || dig(x.numero) === dig(r.cliente).slice(0, 7))) : null;
-  const peloNum = peloCli || ativos.find(x => { const n = dig(x.numero), t = norm(x.numero).trim();
-    return (n.length >= 4 && plano.replace(/\D/g, " ").split(/\s+/).includes(n)) || (t.length >= 6 && /[a-z]/.test(t) && /\d/.test(t) && plano.includes(t)); });
+  const peloMed = r.medidorNum ? ativos.find(x => dig(x.numero) === r.medidorNum) : null;
+  const peloNum = peloCli || peloMed || (/^GD-/.test(r.cliente || "") ? null : ativos.find(x => { const n = dig(x.numero), t = norm(x.numero).trim();
+    return (n.length >= 4 && plano.replace(/\D/g, " ").split(/\s+/).includes(n)) || (t.length >= 6 && /[a-z]/.test(t) && /\d/.test(t) && plano.includes(t)); }));
   const doTipo = ativos.filter(x => x.tipo === r.tipo);
   r.medidor = peloNum ? peloNum.id : r.cliente ? "novo:" + r.tipo + ":" + r.cliente : doTipo.length === 1 ? doTipo[0].id : doTipo.length ? doTipo[0].id : "";
   r.medidorCerto = !!peloNum || !!r.cliente || doTipo.length === 1;
@@ -8769,7 +8793,7 @@ async function mdImportarPDFs(files){
   // gás e energia sem medidor cadastrado: a conta entra num "Conta do condomínio" criado na hora (12/12/2026)
   const novos = ["Energia","Gás"].filter(t => !meds.some(m => m.tipo === t)).map(t => ({id:"novo:" + t, tipo:t, nome:"Conta do condomínio (criar)"}));
   // conta com nº de cliente sem medidor cadastrado (gás da Naturgy, 29/12/2026): um medidor por nº de cliente, criado no primeiro lançamento
-  [...new Set(lista.filter(x => x.r && /^novo:[^:]+:/.test(x.r.medidor || "")).map(x => x.r.medidor))].forEach(id => { const [, t, c] = id.split(":"); novos.push({id, tipo:t, nome:"Conta do condomínio · cliente " + c + " (criar)"}); });
+  [...new Set(lista.filter(x => x.r && /^novo:[^:]+:/.test(x.r.medidor || "")).map(x => x.r.medidor))].forEach(id => { const [, t, c] = id.split(":"); novos.push({id, tipo:t, nome:(/^GD-/.test(c) ? "Energia solar compartilhada (Genial)" : "Conta do condomínio · cliente " + c) + " (criar)"}); });
   const optMed = sel => meds.concat(novos).map(m => `<option value="${esc(m.id)}" ${m.id === sel ? "selected" : ""}>${esc(m.tipo)} · ${esc(m.nome)}</option>`).join("");
   lista.forEach(x => { if (x.r && !x.r.medidor && novos.some(n => n.tipo === x.r.tipo)) { x.r.medidor = "novo:" + x.r.tipo; x.r.medidorCerto = true; } });
   $("#modal-box").innerHTML = `<h3>Importar contas em PDF</h3>
