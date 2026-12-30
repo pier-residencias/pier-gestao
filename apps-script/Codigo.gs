@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-30b Pier Gestão 2.0 — Informe de água: cores e gráfico também no PDF';
+const VERSAO = '2026-12-30c Pier Gestão 2.0 — Informe de água: texto da Administração no e-mail, relatório em PDF no anexo';
 
 function doGet() {
   TABS = {};
@@ -3352,6 +3352,21 @@ function miInforme(r) {
   return out;
 }
 // envio por e-mail: uma unidade ou todas do mês, em lotes (o Google limita o tempo de cada chamada e os e-mails por dia)
+// texto do e-mail do informe (Administração, 30/12/2026); o relatório vai em PDF no anexo
+const MI_INF_EMAIL = [
+  'Prezado(a) Morador(a)/Proprietário(a),',
+  'Segue em anexo o Relatório Mensal de Consumo de Água referente à sua unidade.',
+  'Este relatório tem como objetivo proporcionar maior transparência sobre o consumo registrado, permitindo o acompanhamento mensal e contribuindo para a identificação de possíveis variações ou desperdícios.',
+  'Aproveitamos para reforçar a importância do uso consciente da água. Pequenas atitudes no dia a dia fazem grande diferença para a preservação desse recurso essencial, além de contribuírem para a redução de custos e para o bem-estar de toda a coletividade.',
+  'Caso identifique um consumo atípico em sua unidade, recomendamos verificar possíveis vazamentos ou gasto indevido de água.',
+  'Em caso de dúvidas, permanecemos à disposição.',
+  'Atenciosamente,',
+  'Administração\nCondomínio Pier Residências'
+];
+function miInformeEmailHtml() {
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#1f2d3a;max-width:640px">'
+    + MI_INF_EMAIL.map(t => '<p style="margin:0 0 14px">' + lembH(t).replace(/\n/g, '<br>') + '</p>').join('') + '</div>';
+}
 function miInformeEnviar(r, conta) {
   const ate = String(r.ate || ''), meses = Math.max(1, Math.min(24, Number(r.meses) || 6));
   if (!miPer(ate)) throw falha('Período inválido.');
@@ -3371,7 +3386,7 @@ function miInformeEnviar(r, conta) {
     if (!dest.email) { semEmail.push(D.bloco + '/' + D.unidade + (dest.motivo ? ' (' + dest.motivo.toLowerCase() + ')' : '')); feitos[D.k] = 'sem e-mail'; continue; }
     const mes = MI_MES_NOME[+ate.slice(5, 7) - 1];
     grMandar({ to: dest.email, subject: 'Pier Residências – seu consumo de água de ' + mes + ' de ' + ate.slice(0, 4) + ' (unidade ' + D.bloco + '/' + D.unidade + ')',
-      body: miInformeResumo(D), htmlBody: miInformeHtml(D), attachments: [miInformePdf(D)], name: 'Pier Residências', semCco: true });
+      body: MI_INF_EMAIL.join('\n\n'), htmlBody: miInformeEmailHtml(), attachments: [miInformePdf(D)], name: 'Pier Residências', semCco: true });
     feitos[D.k] = agora(); enviados.push(D.bloco + '/' + D.unidade);
   }
   props.setProperty(chaveP, JSON.stringify(feitos));
