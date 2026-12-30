@@ -448,7 +448,7 @@ const TIPO_POR_NOME = Object.keys(TIPOS).reduce((m, k) => { m[TIPOS[k]] = k; ret
 
 // ---------- entrada da web ----------
 
-const VERSAO = '2026-12-30 Pier Gestão 2.0 — Contas de energia: leitura da Light e da Genial (geração compartilhada)';
+const VERSAO = '2026-12-30b Pier Gestão 2.0 — Informe de água: cores e gráfico também no PDF';
 
 function doGet() {
   TABS = {};
@@ -3302,8 +3302,8 @@ function miInformeHtml(D) {
   const leit = D.lin.map(l => l.u).filter(Boolean), ini = leit.map(x => x.dataIni).filter(Boolean).sort()[0], fim = leit.map(x => x.dataFim).filter(Boolean).sort().pop();
   const dt = s => s ? String(s).slice(8, 10) + '/' + String(s).slice(5, 7) + (String(s).slice(0, 4) === ano ? '' : '/' + String(s).slice(0, 4)) : '';
   const titPer = D.lin.length > 1 ? mesL(D.lin[0].p) + ' a ' + mesL(U.p).toLowerCase() : mesL(U.p);
-  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Informe ' + un + '</title><style>@page{size:A4;margin:10mm}body{margin:0}</style></head>'
-    + '<body style="margin:0;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:' + navy + '"><div style="max-width:760px;margin:0 auto;background:#ffffff">'
+  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Informe ' + un + '</title><style>@page{size:A4;margin:10mm}html,body{margin:0}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}</style></head>'
+    + '<body style="-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:' + navy + '"><div style="max-width:760px;margin:0 auto;background:#ffffff">'
     + '<div style="background:' + navy + ';color:#fff;padding:18px 24px 14px;border-bottom:6px solid ' + teal + '"><table width="100%" cellspacing="0" cellpadding="0">'
     + '<tr><td style="font-size:13px;font-weight:bold;letter-spacing:.5px">PIER &nbsp;|&nbsp; RESIDÊNCIAS</td><td align="right" style="font-size:12px;font-weight:bold">' + mesL(U.p).toUpperCase() + ' DE ' + ano + '</td></tr>'
     + '<tr><td style="font-size:30px;font-weight:bold;padding-top:8px">Seu consumo de água</td><td align="right" style="font-size:24px;font-weight:bold;padding-top:8px">Unidade ' + lembH(un) + '</td></tr>'
